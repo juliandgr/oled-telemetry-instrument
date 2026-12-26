@@ -17,10 +17,10 @@ Embedded Scientific Instrument / Retro-Futurist Telemetry UI inspired by modular
 ## Interactive Modes
 
 1. **Mode 1 — Topographic Wireframe Globe (`M01:TOPO`, default)**
-   - 3D orthographic sphere with dotted meridians and parallels (`[1, 4]` dash pattern).
-   - Continuous 1px vector isobar contours extracted directly on the sphere via spherical Marching Squares + Chaikin smoothing.
-   - Floating `H` and `L` synoptic extrema markers with pure-black knockouts.
-   - Pointer/touch drag rotation with smooth angular inertia and real-time perimeter HUD coordinate & thermal telemetry updates.
+   - 3D orthographic sphere with dotted meridians and parallels (`[1, 4]` dash pattern) and whisper-subtle **Natural Earth 110m continent coastlines** (`coastlines.js`).
+   - **Live Global Atmospheric Pressure Isobars**: Fetches a real-time global `9×18` mean sea-level pressure (`pressure_msl`) and surface temperature (`temperature_2m`) grid from the free, keyless **[Open-Meteo API](https://open-meteo.com/)** (auto-refreshed every 15 minutes), upsampled via bicubic Catmull-Rom spherical interpolation into smooth 4 hPa isobars (with 12 hPa major reference lines).
+   - Automatic detection of real synoptic **High (`H`)** and **Low (`L`)** pressure centers with their live barometric hPa readouts.
+   - Pointer/touch drag rotation with smooth angular inertia and real-time perimeter HUD coordinate, temperature (`°C` / `°F`), and center `hPa` telemetry updates (plus debounced pinpoint center-coordinate lookup).
 
 2. **Mode 2 — Organic Connected Dot-Grid (`M02:GRID`)**
    - Centered `8×8` modular dot matrix rendered with exact $C^1$-tangent concave metaball bridges.

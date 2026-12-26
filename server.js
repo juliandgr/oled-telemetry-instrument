@@ -6,8 +6,20 @@ const path = require('path');
 
 const PORT = Number(process.env.PORT) || 8080;
 const HOST = process.env.K_SERVICE ? '0.0.0.0' : '127.0.0.1';
-const INDEX_PATH = path.join(__dirname, 'index.html');
-const indexHtml = fs.readFileSync(INDEX_PATH);
+
+const ASSETS = {
+  '/': { file: 'index.html', type: 'text/html; charset=utf-8' },
+  '/index.html': { file: 'index.html', type: 'text/html; charset=utf-8' },
+  '/coastlines.js': { file: 'coastlines.js', type: 'application/javascript; charset=utf-8' },
+};
+
+const cache = new Map();
+for (const [route, meta] of Object.entries(ASSETS)) {
+  cache.set(route, {
+    body: fs.readFileSync(path.join(__dirname, meta.file)),
+    type: meta.type,
+  });
+}
 
 const server = http.createServer((req, res) => {
   const urlPath = (req.url || '/').split('?')[0];
@@ -18,13 +30,14 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  if (urlPath === '/' || urlPath === '/index.html') {
+  const asset = cache.get(urlPath);
+  if (asset) {
     res.writeHead(200, {
-      'Content-Type': 'text/html; charset=utf-8',
+      'Content-Type': asset.type,
       'Cache-Control': 'no-cache',
       'X-Content-Type-Options': 'nosniff',
     });
-    res.end(indexHtml);
+    res.end(asset.body);
     return;
   }
 
