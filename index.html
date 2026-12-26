@@ -1359,67 +1359,6 @@
         return cachedIcosphere;
       }
 
-      // Deterministic jittered barycentric stipple field across all 5,120 equilateral triangles
-      // Breaks the uniform hexagonal icosphere mesh into organic radar-style cloud stipples
-      let cachedStipple = null;
-      function getCloudStipplePoints() {
-        if (cachedStipple) return cachedStipple;
-        const ico = getGeodesicIcosphere(4);
-        const { verts, faces } = ico;
-        const PER_TRI = 2; // 5,120 * 2 = 10,240 candidate stipples (only dense regions draw)
-        const count = faces.length * PER_TRI;
-
-        const px = new Float32Array(count);
-        const py = new Float32Array(count);
-        const pz = new Float32Array(count);
-        const i0 = new Uint16Array(count);
-        const i1 = new Uint16Array(count);
-        const i2 = new Uint16Array(count);
-        const w0 = new Float32Array(count);
-        const w1 = new Float32Array(count);
-        const w2 = new Float32Array(count);
-        const threshold = new Float32Array(count);
-        const sizeSeed = new Float32Array(count);
-
-        // Deterministic Mulberry32 PRNG (stable across frames, zero flicker)
-        let seed = 0x5f3759df;
-        const rand = () => {
-          seed = (seed + 0x6d2b79f5) | 0;
-          let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-        };
-
-        let idx = 0;
-        for (let f = 0; f < faces.length; f++) {
-          const [a, b, c] = faces[f];
-          const va = verts[a], vb = verts[b], vc = verts[c];
-          for (let k = 0; k < PER_TRI; k++) {
-            // Uniform random point inside triangle
-            let u = rand();
-            let v = rand();
-            if (u + v > 1) { u = 1 - u; v = 1 - v; }
-            const w = 1 - u - v;
-
-            let x = u * va[0] + v * vb[0] + w * vc[0];
-            let y = u * va[1] + v * vb[1] + w * vc[1];
-            let z = u * va[2] + v * vb[2] + w * vc[2];
-            const len = Math.hypot(x, y, z) || 1;
-            px[idx] = x / len;
-            py[idx] = y / len;
-            pz[idx] = z / len;
-            i0[idx] = a; i1[idx] = b; i2[idx] = c;
-            w0[idx] = u; w1[idx] = v; w2[idx] = w;
-            // Slightly biased threshold so dense cores pack tightly while fringes stay sparse
-            threshold[idx] = Math.pow(rand(), 0.92);
-            sizeSeed[idx] = 0.58 + rand() * 0.92;
-            idx++;
-          }
-        }
-        cachedStipple = { count, px, py, pz, i0, i1, i2, w0, w1, w2, threshold, sizeSeed };
-        return cachedStipple;
-      }
-
       function smoothSphericalPolyline(pts, closed, passes = 3) {
         let cur = pts;
         for (let pass = 0; pass < passes; pass++) {
@@ -1854,76 +1793,74 @@
         const showClouds = weather.globeLayer === 'cld' || weather.globeLayer === 'both';
         const showIsobars = weather.globeLayer === 'iso' || weather.globeLayer === 'both';
 
-        // 2b. Organic stochastic stipple cloud field (batched into 6 opacity/color buckets for 60 FPS)
+        // 2b. High-contrast cloud dot-matrix aligned cleanly on the geodesic icosphere grid
         if (showClouds) {
-          const st = getCloudStipplePoints();
-          const { count, px, py, pz, i0, i1, i2, w0, w1, w2, threshold, sizeSeed } = st;
+          const ico = getGeodesicIcosphere(4);
+          const verts = ico.verts;
           const Rcld = R * 1.007;
-          const zoomScale = Math.max(0.75, Math.min(1.65, Math.sqrt(globe.zoom)));
-          const drift = weather.simFrame * 0.085;
-          const cd = Math.cos(drift), sd = Math.sin(drift);
+          const zoomScale = Math.max(0.75, Math.min(1.85, Math.sqrt(globe.zoom)));
           const isBoth = weather.globeLayer === 'both';
 
           const bucketStyles = isBoth
             ? [
-                'rgba(165, 201, 216, 0.14)',
-                'rgba(165, 201, 216, 0.25)',
-                'rgba(165, 201, 216, 0.38)',
-                'rgba(230, 240, 245, 0.38)',
-                'rgba(230, 240, 245, 0.56)',
-                'rgba(230, 240, 245, 0.72)',
+                'rgba(165, 201, 216, 0.22)',
+                'rgba(165, 201, 216, 0.44)',
+                'rgba(230, 240, 245, 0.62)',
+                'rgba(230, 240, 245, 0.86)',
               ]
             : [
-                'rgba(165, 201, 216, 0.18)',
-                'rgba(165, 201, 216, 0.34)',
-                'rgba(165, 201, 216, 0.52)',
-                'rgba(230, 240, 245, 0.54)',
+                'rgba(165, 201, 216, 0.28)',
+                'rgba(165, 201, 216, 0.54)',
                 'rgba(230, 240, 245, 0.76)',
-                'rgba(230, 240, 245, 0.92)',
+                'rgba(230, 240, 245, 0.96)',
               ];
-          const bX = [[], [], [], [], [], []];
-          const bY = [[], [], [], [], [], []];
-          const bR = [[], [], [], [], [], []];
+          const bX = [[], [], [], []];
+          const bY = [[], [], [], []];
+          const bR = [[], [], [], []];
           const cVals = cachedCloudVals;
 
-          for (let i = 0; i < count; i++) {
-            const x = px[i], y = py[i], z = pz[i];
-            const rz = m[6] * x + m[7] * y + m[8] * z;
+          // Dynamic contrast floor per frame so real data always separates clouds vs clear sky
+          let cutoff = 44;
+          let span = 48;
+          if (cVals && cVals.length) {
+            let minC = 100, maxC = 0, sumC = 0;
+            for (let i = 0; i < cVals.length; i++) {
+              const v = cVals[i];
+              if (v < minC) minC = v;
+              if (v > maxC) maxC = v;
+              sumC += v;
+            }
+            const meanC = sumC / cVals.length;
+            cutoff = Math.max(32, Math.min(62, meanC * 0.98));
+            span = Math.max(22, (maxC - cutoff) * 0.88);
+          }
+
+          for (let i = 0; i < verts.length; i++) {
+            const p = verts[i];
+            const rz = m[6] * p[0] + m[7] * p[1] + m[8] * p[2];
             if (rz <= 0.04) continue;
 
-            // Interpolate cloud cover smoothly from the geodesic icosphere
-            let cc = cVals
-              ? (cVals[i0[i]] * w0[i] + cVals[i1[i]] * w1[i] + cVals[i2[i]] * w2[i])
-              : sampleFallbackCloud(x, y, z);
+            const cc = cVals ? cVals[i] : sampleFallbackCloud(p[0], p[1], p[2]);
+            // Sharp empty-space cutoff: pure OLED #000000 void where skies are clear
+            if (cc < cutoff) continue;
 
-            // Fast high-frequency wispy breakup so cloud edges feather organically
-            const dx = x * cd - z * sd;
-            const dz = x * sd + z * cd;
-            const wisp = 0.78 + 0.22 * Math.sin(dx * 11.3 + y * 8.7) * Math.cos(dz * 10.1 - y * 6.9);
-            cc *= wisp;
+            const norm = Math.min(1, (cc - cutoff) / span);
+            const shaped = Math.pow(norm, 1.3);
+            const limbFade = Math.min(1, (rz - 0.04) / 0.28);
+            const tone = shaped * (0.45 + 0.55 * limbFade);
+            const bi = Math.min(3, Math.floor(tone * 4));
 
-            // Crisp clear-sky cutoff (pure #000000 OLED sky below 28% cloud cover)
-            if (cc < 28) continue;
+            const rx = m[0] * p[0] + m[1] * p[1] + m[2] * p[2];
+            const ry = m[3] * p[0] + m[4] * p[1] + m[5] * p[2];
+            const dotR = (0.65 + shaped * 2.05) * zoomScale;
 
-            const norm = Math.min(1, (cc - 28) / 68);
-            const density = Math.pow(norm, 1.15);
-
-            // Stochastic stipple test: density varies by dot count, not flat uniform dots!
-            if (density < threshold[i]) continue;
-
-            const limbFade = Math.min(1, (rz - 0.04) / 0.30);
-            const tone = Math.max(0, Math.min(1, norm * (0.45 + 0.55 * limbFade)));
-            const bi = Math.min(5, Math.floor(tone * 6));
-
-            const rx = m[0] * x + m[1] * y + m[2] * z;
-            const ry = m[3] * x + m[4] * y + m[5] * z;
             bX[bi].push(cx + rx * Rcld);
             bY[bi].push(cy - ry * Rcld);
-            bR[bi].push((0.55 + norm * 1.10) * sizeSeed[i] * zoomScale);
+            bR[bi].push(dotR);
           }
 
           const TWO_PI = Math.PI * 2;
-          for (let bi = 0; bi < 6; bi++) {
+          for (let bi = 0; bi < 4; bi++) {
             const xs = bX[bi];
             if (!xs.length) continue;
             const ys = bY[bi];
