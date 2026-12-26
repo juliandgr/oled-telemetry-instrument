@@ -429,6 +429,8 @@
         statusNotice: '',
         noticeTimer: null,
         locating: false,
+        daily: null,
+        selectedDay: 0,
       };
 
       // Fallback synoptic model (used only during initial 300ms load or if offline)
@@ -584,6 +586,59 @@
         }
       }
 
+      function wmoToLabel(code) {
+        if (code === 0) return 'DESPEJADO';
+        if (code <= 2) return 'PARC. NUB';
+        if (code === 3) return 'NUBLADO';
+        if (code === 45 || code === 48) return 'NIEBLA';
+        if (code >= 51 && code <= 57) return 'LLOVIZNA';
+        if ((code >= 61 && code <= 67) || (code >= 80 && code <= 82)) return 'LLUVIA';
+        if ((code >= 71 && code <= 77) || code === 85 || code === 86) return 'NIEVE';
+        if (code >= 95) return 'TORMENTA';
+        return 'VARIABLE';
+      }
+
+      function degToCompass(deg) {
+        const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'];
+        return dirs[Math.round((((deg % 360) + 360) % 360) / 45) % 8];
+      }
+
+      const DAY_NAMES_ES = ['DOM', 'LUN', 'MAR', 'MIÉ', 'JUE', 'VIE', 'SÁB'];
+
+      function parseDailyForecast(daily) {
+        if (!daily || !Array.isArray(daily.time) || !daily.time.length) return null;
+        const count = Math.min(7, daily.time.length);
+        const days = [];
+        for (let i = 0; i < count; i++) {
+          const dateStr = daily.time[i];
+          const [y, m, d] = dateStr.split('-').map(Number);
+          const dtObj = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+          const dayShort = DAY_NAMES_ES[dtObj.getUTCDay()] || 'DIA';
+          const tMax = Number(daily.temperature_2m_max?.[i] ?? 20);
+          const tMin = Number(daily.temperature_2m_min?.[i] ?? 10);
+          const precipSum = Number(daily.precipitation_sum?.[i] ?? 0);
+          const precipProb = Math.round(Number(daily.precipitation_probability_max?.[i] ?? 0));
+          const windMax = Number(daily.wind_speed_10m_max?.[i] ?? 0);
+          const windDir = Number(daily.wind_direction_10m_dominant?.[i] ?? 0);
+          const weatherCode = Number(daily.weather_code?.[i] ?? 0);
+          days.push({
+            dateStr,
+            dayShort,
+            dayNum: String(d).padStart(2, '0'),
+            tMax,
+            tMin,
+            precipSum,
+            precipProb,
+            windMax,
+            windDir,
+            windCompass: degToCompass(windDir),
+            weatherCode,
+            condLabel: wmoToLabel(weatherCode),
+          });
+        }
+        return days;
+      }
+
       function showStatusNotice(msg, durationMs = 2600) {
         weather.statusNotice = msg;
         if (weather.noticeTimer) clearTimeout(weather.noticeTimer);
@@ -600,7 +655,7 @@
         if (weather.pointAbort) weather.pointAbort.abort();
         weather.pointAbort = new AbortController();
         try {
-          const url = `https://api.open-meteo.com/v1/forecast?latitude=${latDeg.toFixed(4)}&longitude=${lonDeg.toFixed(4)}&current=pressure_msl,temperature_2m&timezone=GMT`;
+          const url = `https://api.open-meteo.com/v1/forecast?latitude=${latDeg.toFixed(4)}&longitude=${lonDeg.toFixed(4)}&current=pressure_msl,temperature_2m&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,wind_direction_10m_dominant,weather_code&forecast_days=7&timezone=auto`;
           const res = await fetch(url, { signal: weather.pointAbort.signal });
           if (!res.ok) return;
           const data = await res.json();
@@ -616,8 +671,13 @@
               weather.updatedUtc = cur.time.split('T')[1].slice(0, 5) + 'z';
             }
             weather.live = true;
-            updateTelemetryHUD();
           }
+          const parsedDaily = parseDailyForecast(data?.daily);
+          if (parsedDaily && parsedDaily.length === 7) {
+            weather.daily = parsedDaily;
+            applyForecastToGrid(parsedDaily);
+          }
+          updateTelemetryHUD();
         } catch (_) {
           // Ignore aborted or transient point requests
         }
@@ -1015,14 +1075,19 @@
         }
 
         if (activeMode === 'grid') {
-          statusLeft.textContent = 'M02:GRID';
-          statusText.textContent = 'nfc module connected';
+          statusLeft.textContent = 'M02:7D';
           statusRight.textContent = '[TOPO]';
+          if (weather.daily && weather.daily[weather.selectedDay]) {
+            const d = weather.daily[weather.selectedDay];
+            statusText.textContent = `7d · ${d.dayShort} ${d.dayNum} · ${Math.round(d.tMax)}°/${Math.round(d.tMin)}° · ${d.precipProb}% · ${Math.round(d.windMax)}km/h`;
+          } else {
+            statusText.textContent = 'syncing 7d forecast...';
+          }
           return;
         }
 
         statusLeft.textContent = 'M01:TOPO';
-        statusRight.textContent = '[GRID]';
+        statusRight.textContent = '[7D]';
         if (weather.live || weather.exactPoint) {
           const { latDeg, lonDeg } = getCenterLatLon();
           const useExact = weather.exactPoint &&
@@ -1045,7 +1110,13 @@
         hudLat.textContent = formatDMS(latDeg, 'N', 'S');
         hudLon.textContent = formatDMS(lonDeg, 'E', 'W');
 
-        if (weather.live || weather.exactPoint) {
+        if (activeMode === 'grid' && weather.daily && weather.daily[weather.selectedDay]) {
+          const d = weather.daily[weather.selectedDay];
+          const fMax = (d.tMax * 9) / 5 + 32;
+          const fMin = (d.tMin * 9) / 5 + 32;
+          hudCelsius.textContent = `${d.tMax.toFixed(1)}° / ${d.tMin.toFixed(1)}°C`;
+          hudFahrenheit.textContent = `${fMax.toFixed(1)}° / ${fMin.toFixed(1)}°F`;
+        } else if (weather.live || weather.exactPoint) {
           const useExact = weather.exactPoint &&
             Math.hypot(weather.exactPoint.lat - latDeg, weather.exactPoint.lon - lonDeg) < 0.8;
           const tempC = useExact ? weather.exactPoint.tempC : sampleLiveTempAtLatLon(latDeg, lonDeg);
@@ -1286,19 +1357,24 @@
       }
 
       // =========================================================================
-      // MODE 2: ORGANIC CONNECTED DOT-GRID (METABALLS)
+      // MODE 2: 7-DAY METEOROLOGICAL METABALL MATRIX (7 COLS x 8 ROWS)
+      // Rows 0..2: Thermal (TMP) -> Burnt Orange (#D94E1F)
+      // Rows 3..5: Precipitation (PCP) -> Ice Blue (#A5C9D8)
+      // Rows 6..7: Wind (WND) -> Slate Blue (#415A66)
       // =========================================================================
-      const GRID_N = 8;
+      const GRID_ROWS = 8;
+      const GRID_COLS = 7;
 
+      // Clean initial placeholder pattern until live 7-day forecast arrives (~300ms)
       const INITIAL_TOPOLOGY = [
-        [0, 1, 1, 0, 0, 2, 2, 0],
-        [1, 1, 0, 2, 0, 0, 2, 1],
-        [0, 1, 0, 0, 1, 1, 2, 0],
-        [2, 0, 1, 1, 1, 0, 0, 1],
-        [2, 2, 0, 1, 0, 2, 2, 0],
-        [0, 2, 2, 0, 1, 2, 0, 2],
-        [1, 0, 2, 0, 1, 1, 0, 0],
-        [0, 0, 0, 1, 1, 0, 2, 2],
+        [0, 0, 3, 3, 0, 0, 3],
+        [3, 3, 3, 3, 0, 3, 3],
+        [3, 3, 3, 3, 3, 3, 3],
+        [0, 0, 0, 1, 1, 0, 0],
+        [0, 0, 1, 1, 1, 0, 0],
+        [1, 0, 1, 1, 1, 0, 1],
+        [0, 0, 2, 2, 0, 0, 0],
+        [2, 2, 2, 2, 2, 0, 2],
       ];
 
       const grid = {
@@ -1314,9 +1390,9 @@
 
       function initDotGrid() {
         grid.cells = [];
-        for (let r = 0; r < GRID_N; r++) {
+        for (let r = 0; r < GRID_ROWS; r++) {
           const row = [];
-          for (let c = 0; c < GRID_N; c++) {
+          for (let c = 0; c < GRID_COLS; c++) {
             const group = INITIAL_TOPOLOGY[r][c];
             row.push({
               group,
@@ -1329,67 +1405,98 @@
           grid.cells.push(row);
         }
 
-        grid.hEdges = Array.from({ length: GRID_N }, (_, r) =>
-          Array.from({ length: GRID_N - 1 }, (_, c) => {
+        grid.hEdges = Array.from({ length: GRID_ROWS }, (_, r) =>
+          Array.from({ length: GRID_COLS - 1 }, (_, c) => {
             const g1 = grid.cells[r][c].group, g2 = grid.cells[r][c + 1].group;
             return g1 > 0 && g1 === g2 ? 1 : 0;
           })
         );
 
-        grid.vEdges = Array.from({ length: GRID_N - 1 }, (_, r) =>
-          Array.from({ length: GRID_N }, (_, c) => {
+        grid.vEdges = Array.from({ length: GRID_ROWS - 1 }, (_, r) =>
+          Array.from({ length: GRID_COLS }, (_, c) => {
             const g1 = grid.cells[r][c].group, g2 = grid.cells[r + 1][c].group;
             return g1 > 0 && g1 === g2 ? 1 : 0;
           })
         );
       }
 
+      // Encode 7-day Open-Meteo forecast (temperature, precipitation, wind) into 7x8 metaball topology
+      function applyForecastToGrid(days) {
+        if (!days || days.length < GRID_COLS) return;
+        const maxTemps = days.map((d) => d.tMax);
+        const weekMinT = Math.min(...maxTemps);
+        const weekMaxT = Math.max(...maxTemps);
+        const tSpan = Math.max(4, weekMaxT - weekMinT);
+
+        for (let c = 0; c < GRID_COLS; c++) {
+          const d = days[c];
+
+          // Band 1 (rows 0..2): Thermal intensity (1..3 Burnt Orange nodes stacked upward from row 2)
+          const tNorm = (d.tMax - weekMinT) / tSpan;
+          const tempLevel = tNorm >= 0.67 ? 3 : tNorm >= 0.30 ? 2 : 1;
+          grid.cells[2][c].group = tempLevel >= 1 ? 3 : 0;
+          grid.cells[1][c].group = tempLevel >= 2 ? 3 : 0;
+          grid.cells[0][c].group = tempLevel >= 3 ? 3 : 0;
+
+          // Band 2 (rows 3..5): Precipitation intensity (0..3 Ice Blue nodes stacked upward from row 5)
+          let precipLevel = 0;
+          if (d.precipProb >= 75 || d.precipSum >= 12) precipLevel = 3;
+          else if (d.precipProb >= 45 || d.precipSum >= 2.5) precipLevel = 2;
+          else if (d.precipProb >= 18 || d.precipSum >= 0.2) precipLevel = 1;
+          grid.cells[5][c].group = precipLevel >= 1 ? 1 : 0;
+          grid.cells[4][c].group = precipLevel >= 2 ? 1 : 0;
+          grid.cells[3][c].group = precipLevel >= 3 ? 1 : 0;
+
+          // Band 3 (rows 6..7): Wind intensity (0..2 Slate Blue nodes stacked upward from row 7)
+          let windLevel = 0;
+          if (d.windMax >= 28) windLevel = 2;
+          else if (d.windMax >= 12) windLevel = 1;
+          grid.cells[7][c].group = windLevel >= 1 ? 2 : 0;
+          grid.cells[6][c].group = windLevel >= 2 ? 2 : 0;
+        }
+
+        // Gentle ripple wave across the matrix when fresh 7-day forecast arrives
+        grid.ripples.push({ r: 3.5, c: weather.selectedDay, t: 0 });
+      }
+
       function computeGridMetrics() {
-        const minDim = Math.min(width, height);
-        const span = Math.max(168, Math.min(minDim * 0.72, 340));
-        const pitch = span / (GRID_N - 1);
+        const availW = Math.max(160, width - 92);
+        const availH = Math.max(180, height - 124);
+        const pitchW = availW / (GRID_COLS - 1);
+        const pitchH = availH / (GRID_ROWS - 1);
+        const pitch = Math.max(22, Math.min(46, Math.min(pitchW, pitchH)));
+        const gridW = pitch * (GRID_COLS - 1);
+        const gridH = pitch * (GRID_ROWS - 1);
         grid.metrics = {
-          startX: width * 0.5 - span * 0.5,
-          startY: height * 0.5 - span * 0.5,
+          startX: width * 0.5 - gridW * 0.5 + 10,
+          startY: height * 0.5 - gridH * 0.5 + 4,
           pitch,
           baseR: pitch * 0.305,
         };
       }
 
-      function countSameNeighbors(r, c) {
-        const g = grid.cells[r][c].group;
-        if (g === 0) return 0;
-        let count = 0;
-        if (r > 0 && grid.cells[r - 1][c].group === g) count++;
-        if (r < GRID_N - 1 && grid.cells[r + 1][c].group === g) count++;
-        if (c > 0 && grid.cells[r][c - 1].group === g) count++;
-        if (c < GRID_N - 1 && grid.cells[r][c + 1].group === g) count++;
-        return count;
-      }
-
-      function handleGridClick(px, py) {
+      function selectGridDayAtPoint(px, py, emitRipple = true) {
         computeGridMetrics();
         const { startX, startY, pitch } = grid.metrics;
         const c = Math.round((px - startX) / pitch);
-        const r = Math.round((py - startY) / pitch);
-        if (r < 0 || r >= GRID_N || c < 0 || c >= GRID_N) return;
-        if (Math.hypot(px - (startX + c * pitch), py - (startY + r * pitch)) > pitch * 0.62) return;
+        if (c < 0 || c >= GRID_COLS) return;
+        const colX = startX + c * pitch;
+        if (Math.abs(px - colX) > pitch * 0.75) return;
+        if (py < startY - pitch * 1.1 || py > startY + (GRID_ROWS - 1) * pitch + pitch * 1.2) return;
 
-        const cell = grid.cells[r][c];
-        const neighbors = [];
-        if (r > 0 && grid.cells[r - 1][c].group > 0) neighbors.push(grid.cells[r - 1][c].group);
-        if (r < GRID_N - 1 && grid.cells[r + 1][c].group > 0) neighbors.push(grid.cells[r + 1][c].group);
-        if (c > 0 && grid.cells[r][c - 1].group > 0) neighbors.push(grid.cells[r][c - 1].group);
-        if (c < GRID_N - 1 && grid.cells[r][c + 1].group > 0) neighbors.push(grid.cells[r][c + 1].group);
-
-        if (cell.group === 0) {
-          cell.group = neighbors.length ? neighbors[0] : ((r + c) % 2 === 0 ? 1 : 2);
-        } else if (countSameNeighbors(r, c) === 0 && neighbors.length > 0) {
-          cell.group = neighbors[0];
-        } else {
-          cell.group = 0;
+        const changed = weather.selectedDay !== c;
+        weather.selectedDay = c;
+        if (emitRipple || changed) {
+          const r = Math.max(0, Math.min(GRID_ROWS - 1, Math.round((py - startY) / pitch)));
+          grid.ripples.push({ r, c, t: 0 });
         }
-        grid.ripples.push({ r, c, t: 0 });
+        if (changed) {
+          updateTelemetryHUD();
+        }
+      }
+
+      function handleGridClick(px, py) {
+        selectGridDayAtPoint(px, py, true);
       }
 
       function drawMetaballBridge(x1, y1, r1, x2, y2, r2, strength, color) {
@@ -1453,42 +1560,43 @@
           fieldPts.push({ x: grid.pointerX, y: grid.pointerY });
         }
 
-        const posX = Array.from({ length: GRID_N }, () => new Float32Array(GRID_N));
-        const posY = Array.from({ length: GRID_N }, () => new Float32Array(GRID_N));
-        const rad = Array.from({ length: GRID_N }, () => new Float32Array(GRID_N));
+        const posX = Array.from({ length: GRID_ROWS }, () => new Float32Array(GRID_COLS));
+        const posY = Array.from({ length: GRID_ROWS }, () => new Float32Array(GRID_COLS));
+        const rad = Array.from({ length: GRID_ROWS }, () => new Float32Array(GRID_COLS));
 
-        for (let r = 0; r < GRID_N; r++) {
-          for (let c = 0; c < GRID_N; c++) {
+        for (let r = 0; r < GRID_ROWS; r++) {
+          for (let c = 0; c < GRID_COLS; c++) {
             const cell = grid.cells[r][c];
             cell.scale += ((cell.group > 0 ? 1 : 0) - cell.scale) * ease;
             const bx = startX + c * pitch;
             const by = startY + r * pitch;
-            let breath = 1 + 0.055 * Math.sin(timeSec * 1.55 + cell.phase);
+            const isSelCol = c === weather.selectedDay;
+            let breath = (isSelCol ? 1.07 : 0.97) + 0.048 * Math.sin(timeSec * 1.55 + cell.phase);
 
             for (let k = 0; k < grid.ripples.length; k++) {
               const rp = grid.ripples[k];
               const dCell = Math.hypot(r - rp.r, c - rp.c);
-              breath += Math.exp(-Math.pow(dCell - rp.t * 2.2, 2) * 1.4) * Math.exp(-rp.t * 0.55) * 0.22;
+              breath += Math.exp(-Math.pow(dCell - rp.t * 2.2, 2) * 1.4) * Math.exp(-rp.t * 0.55) * 0.20;
             }
 
             let targetDx = 0, targetDy = 0;
-            const infR = pitch * 2.45;
+            const infR = pitch * 2.35;
             for (let pIdx = 0; pIdx < fieldPts.length; pIdx++) {
               const fp = fieldPts[pIdx];
               const vx = fp.x - bx, vy = fp.y - by;
               const dist = Math.hypot(vx, vy);
               if (dist < infR) {
                 const f = Math.pow(1 - dist / infR, 2);
-                breath += f * 0.17;
+                breath += f * 0.14;
                 if (dist > 1) {
-                  const pull = f * pitch * 0.11;
+                  const pull = f * pitch * 0.09;
                   targetDx += (vx / dist) * pull;
                   targetDy += (vy / dist) * pull;
                 }
               }
             }
             const pullMag = Math.hypot(targetDx, targetDy);
-            const maxPull = pitch * 0.18;
+            const maxPull = pitch * 0.16;
             if (pullMag > maxPull) {
               targetDx = (targetDx / pullMag) * maxPull;
               targetDy = (targetDy / pullMag) * maxPull;
@@ -1498,12 +1606,13 @@
             cell.dy += (targetDy - cell.dy) * ease;
             posX[r][c] = bx + cell.dx;
             posY[r][c] = by + cell.dy;
-            rad[r][c] = baseR * cell.scale * Math.min(1.42, breath);
+            rad[r][c] = baseR * cell.scale * Math.min(1.38, breath);
           }
         }
 
-        for (let r = 0; r < GRID_N; r++) {
-          for (let c = 0; c < GRID_N - 1; c++) {
+        // Horizontal metaball bridge strengths
+        for (let r = 0; r < GRID_ROWS; r++) {
+          for (let c = 0; c < GRID_COLS - 1; c++) {
             const g1 = grid.cells[r][c].group, g2 = grid.cells[r][c + 1].group;
             let target = g1 > 0 && g1 === g2 ? 0.90 + 0.10 * Math.sin(timeSec * 1.8 + r * 0.9 + c * 0.6) : 0;
             if (target > 0 && fieldPts.length) {
@@ -1511,15 +1620,16 @@
               const my = 0.5 * (posY[r][c] + posY[r][c + 1]);
               for (let pIdx = 0; pIdx < fieldPts.length; pIdx++) {
                 const dist = Math.hypot(fieldPts[pIdx].x - mx, fieldPts[pIdx].y - my);
-                if (dist < pitch * 2.2) target = Math.min(1.14, target + (1 - dist / (pitch * 2.2)) * 0.24);
+                if (dist < pitch * 2.2) target = Math.min(1.14, target + (1 - dist / (pitch * 2.2)) * 0.22);
               }
             }
             grid.hEdges[r][c] += (target - grid.hEdges[r][c]) * ease;
           }
         }
 
-        for (let r = 0; r < GRID_N - 1; r++) {
-          for (let c = 0; c < GRID_N; c++) {
+        // Vertical metaball bridge strengths (only within same band group)
+        for (let r = 0; r < GRID_ROWS - 1; r++) {
+          for (let c = 0; c < GRID_COLS; c++) {
             const g1 = grid.cells[r][c].group, g2 = grid.cells[r + 1][c].group;
             let target = g1 > 0 && g1 === g2 ? 0.90 + 0.10 * Math.cos(timeSec * 1.7 + r * 0.7 + c * 0.8) : 0;
             if (target > 0 && fieldPts.length) {
@@ -1527,18 +1637,43 @@
               const my = 0.5 * (posY[r][c] + posY[r + 1][c]);
               for (let pIdx = 0; pIdx < fieldPts.length; pIdx++) {
                 const dist = Math.hypot(fieldPts[pIdx].x - mx, fieldPts[pIdx].y - my);
-                if (dist < pitch * 2.2) target = Math.min(1.14, target + (1 - dist / (pitch * 2.2)) * 0.24);
+                if (dist < pitch * 2.2) target = Math.min(1.14, target + (1 - dist / (pitch * 2.2)) * 0.22);
               }
             }
             grid.vEdges[r][c] += (target - grid.vEdges[r][c]) * ease;
           }
         }
 
-        for (let r = 0; r < GRID_N; r++) {
-          for (let c = 0; c < GRID_N; c++) {
+        const gridBottomY = startY + (GRID_ROWS - 1) * pitch;
+        const gridRightX = startX + (GRID_COLS - 1) * pitch;
+
+        // 1. Subtle 1px vertical selection scanline & horizontal band dividers
+        ctx.save();
+        const selX = startX + weather.selectedDay * pitch;
+        ctx.strokeStyle = 'rgba(230, 240, 245, 0.14)';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([1, 4]);
+        ctx.beginPath();
+        ctx.moveTo(selX, startY - pitch * 0.45);
+        ctx.lineTo(selX, gridBottomY + pitch * 0.45);
+        ctx.stroke();
+
+        // Subtle horizontal band separators between TMP/PCP (row 2.5) and PCP/WND (row 5.5)
+        ctx.strokeStyle = 'rgba(230, 240, 245, 0.10)';
+        ctx.beginPath();
+        ctx.moveTo(startX - pitch * 0.5, startY + 2.5 * pitch);
+        ctx.lineTo(gridRightX + pitch * 0.45, startY + 2.5 * pitch);
+        ctx.moveTo(startX - pitch * 0.5, startY + 5.5 * pitch);
+        ctx.lineTo(gridRightX + pitch * 0.45, startY + 5.5 * pitch);
+        ctx.stroke();
+        ctx.restore();
+
+        // 2. Calibration micro-dots on empty slots
+        for (let r = 0; r < GRID_ROWS; r++) {
+          for (let c = 0; c < GRID_COLS; c++) {
             if (grid.cells[r][c].scale < 0.35) {
               const bx = startX + c * pitch, by = startY + r * pitch;
-              let dotAlpha = 0.25;
+              let dotAlpha = c === weather.selectedDay ? 0.36 : 0.22;
               for (let pIdx = 0; pIdx < fieldPts.length; pIdx++) {
                 const dist = Math.hypot(fieldPts[pIdx].x - bx, fieldPts[pIdx].y - by);
                 if (dist < pitch * 1.4) {
@@ -1553,27 +1688,28 @@
           }
         }
 
-        const groupColors = { 1: COLOR_ICE, 2: COLOR_SLATE };
-        for (const grp of [2, 1]) {
+        // 3. Render 3 meteorological metaball bands: Slate Blue (WND), Ice Blue (PCP), Burnt Orange (TMP)
+        const groupColors = { 1: COLOR_ICE, 2: COLOR_SLATE, 3: COLOR_ORANGE };
+        for (const grp of [2, 1, 3]) {
           const col = groupColors[grp];
-          for (let r = 0; r < GRID_N; r++) {
-            for (let c = 0; c < GRID_N - 1; c++) {
+          for (let r = 0; r < GRID_ROWS; r++) {
+            for (let c = 0; c < GRID_COLS - 1; c++) {
               if (grid.cells[r][c].group === grp && grid.cells[r][c + 1].group === grp) {
                 drawMetaballBridge(posX[r][c], posY[r][c], rad[r][c], posX[r][c + 1], posY[r][c + 1], rad[r][c + 1], grid.hEdges[r][c], col);
               }
             }
           }
-          for (let r = 0; r < GRID_N - 1; r++) {
-            for (let c = 0; c < GRID_N; c++) {
+          for (let r = 0; r < GRID_ROWS - 1; r++) {
+            for (let c = 0; c < GRID_COLS; c++) {
               if (grid.cells[r][c].group === grp && grid.cells[r + 1][c].group === grp) {
                 drawMetaballBridge(posX[r][c], posY[r][c], rad[r][c], posX[r + 1][c], posY[r + 1][c], rad[r + 1][c], grid.vEdges[r][c], col);
               }
             }
           }
           ctx.fillStyle = col;
-          for (let r = 0; r < GRID_N; r++) {
-            for (let c = 0; c < GRID_N; c++) {
-              if (grid.cells[r][c].group === grp && countSameNeighbors(r, c) > 0 && rad[r][c] > 0.5) {
+          for (let r = 0; r < GRID_ROWS; r++) {
+            for (let c = 0; c < GRID_COLS; c++) {
+              if (grid.cells[r][c].group === grp && rad[r][c] > 0.5) {
                 ctx.beginPath();
                 ctx.arc(posX[r][c], posY[r][c], rad[r][c], 0, Math.PI * 2);
                 ctx.fill();
@@ -1582,16 +1718,54 @@
           }
         }
 
-        ctx.fillStyle = COLOR_ORANGE;
-        for (let r = 0; r < GRID_N; r++) {
-          for (let c = 0; c < GRID_N; c++) {
-            if (grid.cells[r][c].group > 0 && countSameNeighbors(r, c) === 0 && rad[r][c] > 0.5) {
-              ctx.beginPath();
-              ctx.arc(posX[r][c], posY[r][c], rad[r][c], 0, Math.PI * 2);
-              ctx.fill();
-            }
+        // 4. Microscopic OLED axis labels (TMP / PCP / WND on left, 7 weekdays on bottom, telemetry readout on top)
+        ctx.save();
+        ctx.font = `400 8px ${MONO_FONT}`;
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'middle';
+        const labelX = startX - pitch * 0.72;
+        ctx.fillStyle = 'rgba(217, 78, 31, 0.85)';
+        ctx.fillText('TMP', labelX, startY + 1.0 * pitch);
+        ctx.fillStyle = 'rgba(165, 201, 216, 0.85)';
+        ctx.fillText('PCP', labelX, startY + 4.0 * pitch);
+        ctx.fillStyle = 'rgba(165, 201, 216, 0.50)';
+        ctx.fillText('WND', labelX, startY + 6.5 * pitch);
+
+        // Bottom 7-day labels
+        ctx.font = `400 9px ${MONO_FONT}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        const dayY = gridBottomY + pitch * 0.56;
+        for (let c = 0; c < GRID_COLS; c++) {
+          const d = weather.daily && weather.daily[c];
+          const lbl = d ? d.dayShort : `D+${c}`;
+          const isSel = c === weather.selectedDay;
+          const x = startX + c * pitch;
+          ctx.fillStyle = isSel ? COLOR_PRIMARY : 'rgba(230, 240, 245, 0.38)';
+          ctx.fillText(lbl, x, dayY);
+          if (isSel) {
+            ctx.fillStyle = COLOR_ICE;
+            ctx.fillRect(x - 6, dayY + 12, 12, 1);
           }
         }
+
+        // Top selected-day live telemetry line (temperature + condition + precipitation + wind)
+        const selDay = weather.daily && weather.daily[weather.selectedDay];
+        ctx.font = `400 9.5px ${MONO_FONT}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        ctx.fillStyle = 'rgba(230, 240, 245, 0.86)';
+        const topY = startY - pitch * 0.62;
+        if (selDay) {
+          const line = width < 420
+            ? `${selDay.dayShort} ${selDay.dayNum} · ${selDay.condLabel} · ${selDay.precipSum.toFixed(1)}mm · ${Math.round(selDay.windMax)}km/h ${selDay.windCompass}`
+            : `${selDay.dayShort} ${selDay.dayNum} · ${selDay.condLabel} · PCP ${selDay.precipSum.toFixed(1)}mm (${selDay.precipProb}%) · VTO ${Math.round(selDay.windMax)} km/h ${selDay.windCompass}`;
+          ctx.fillText(line, width * 0.5, topY);
+        } else {
+          ctx.fillStyle = 'rgba(230, 240, 245, 0.45)';
+          ctx.fillText('7-DAY METEOROLOGICAL MATRIX · SYNCING...', width * 0.5, topY);
+        }
+        ctx.restore();
       }
 
       // =========================================================================
@@ -1603,17 +1777,17 @@
           canvas.classList.remove('mode-grid');
         } else {
           canvas.classList.add('mode-grid');
+          if (!weather.daily) {
+            const { latDeg, lonDeg } = getCenterLatLon();
+            fetchExactPointWeather(latDeg, lonDeg);
+          }
         }
-        updateStatusBarText();
+        updateTelemetryHUD();
         statusBar.classList.add('flash');
         window.setTimeout(() => statusBar.classList.remove('flash'), 90);
       }
 
       function animateGlobeToLatLon(latDeg, lonDeg, targetZoom = 1.15) {
-        if (activeMode !== 'globe') {
-          activeMode = 'globe';
-          canvas.classList.remove('mode-grid');
-        }
         globe.velX = 0;
         globe.velY = 0;
         globe.alignAnim = {
@@ -1623,7 +1797,7 @@
           duration: 0.72,
         };
         globe.targetZoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, targetZoom));
-        updateStatusBarText();
+        updateTelemetryHUD();
       }
 
       function alignToUserLocation() {
@@ -1651,7 +1825,13 @@
               lon,
               vec: latLonToVec3(lat * DEG2RAD, lon * DEG2RAD),
             };
-            animateGlobeToLatLon(lat, lon, Math.max(globe.targetZoom, 1.15));
+            if (activeMode === 'globe') {
+              animateGlobeToLatLon(lat, lon, Math.max(globe.targetZoom, 1.15));
+            } else {
+              // Keep user in 7-day forecast grid, update coordinates immediately, and morph grid to local 7-day forecast
+              globe.rot = createRotationForLatLon(lat, lon);
+              updateTelemetryHUD();
+            }
             fetchExactPointWeather(lat, lon);
           },
           (err) => {
@@ -1668,6 +1848,15 @@
       window.addEventListener('keydown', (e) => {
         if (e.key === 'm' || e.key === 'M') toggleMode();
         if (e.key === 'l' || e.key === 'L') alignToUserLocation();
+        if (activeMode === 'grid') {
+          if (e.key === 'ArrowRight') {
+            weather.selectedDay = (weather.selectedDay + 1) % GRID_COLS;
+            updateTelemetryHUD();
+          } else if (e.key === 'ArrowLeft') {
+            weather.selectedDay = (weather.selectedDay + GRID_COLS - 1) % GRID_COLS;
+            updateTelemetryHUD();
+          }
+        }
       });
 
       // =========================================================================
@@ -1786,6 +1975,9 @@
           grid.pointerActive = true;
           grid.pointerX = pt.x;
           grid.pointerY = pt.y;
+          if (isTracked) {
+            selectGridDayAtPoint(pt.x, pt.y, false);
+          }
         }
       });
 
