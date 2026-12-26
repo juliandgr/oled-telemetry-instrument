@@ -154,13 +154,21 @@
     }
 
     .status-bar {
+      width: 100%;
+      height: 26px;
+      background: #A5C9D8;
+      color: #000000;
+      display: flex;
+      align-items: stretch;
+      border-radius: 0;
+    }
+
+    .status-seg {
       appearance: none;
       -webkit-appearance: none;
       border: none;
       border-radius: 0;
-      width: 100%;
-      height: 26px;
-      background: #A5C9D8;
+      background: transparent;
       color: #000000;
       font-family: inherit;
       font-size: 11px;
@@ -168,24 +176,44 @@
       font-weight: 500;
       letter-spacing: 0.06em;
       font-variant-numeric: tabular-nums;
-      display: grid;
-      grid-template-columns: 1fr auto 1fr;
-      align-items: center;
-      padding: 0 10px;
       cursor: pointer;
       outline: none;
       transition: background-color 80ms linear;
     }
 
-    .status-bar:hover,
-    .status-bar:active,
-    .status-bar.flash {
+    .status-seg:hover,
+    .status-seg:active,
+    .status-seg.flash {
       background: #E6F0F5;
     }
 
-    .status-bar:focus-visible {
+    .status-seg:focus-visible {
       outline: 1px solid #E6F0F5;
       outline-offset: 2px;
+    }
+
+    .status-loc {
+      flex: 0 0 auto;
+      padding: 0 10px;
+      font-size: 10px;
+      border-right: 1px solid rgba(0, 0, 0, 0.22);
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      white-space: nowrap;
+    }
+
+    .status-loc.locked {
+      background: rgba(0, 0, 0, 0.12);
+    }
+
+    .status-main {
+      flex: 1 1 auto;
+      min-width: 0;
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      padding: 0 10px;
     }
 
     .status-meta-left {
@@ -200,6 +228,9 @@
       font-size: 11px;
       color: #000000;
       white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 100%;
     }
 
     .status-meta-right {
@@ -209,13 +240,17 @@
       letter-spacing: 0.06em;
     }
 
-    @media (max-width: 420px) {
+    @media (max-width: 480px) {
       .status-meta-left,
       .status-meta-right {
         display: none;
       }
-      .status-bar {
+      .status-main {
         grid-template-columns: 1fr;
+        padding: 0 8px;
+      }
+      .status-loc {
+        padding: 0 8px;
       }
     }
   </style>
@@ -239,16 +274,25 @@
     </section>
 
     <footer class="status-bar-wrap">
-      <button
-        id="mode-toggle-bar"
-        type="button"
-        class="status-bar"
-        aria-label="Toggle visualization mode between Topographic Wireframe Globe and Organic Connected Dot-Grid"
-      >
-        <span id="status-left" class="status-meta-left">M01:TOPO</span>
-        <span id="status-text" class="status-center">syncing wx telemetry...</span>
-        <span id="status-right" class="status-meta-right">[GRID]</span>
-      </button>
+      <div class="status-bar" role="group" aria-label="Instrument status and controls">
+        <button
+          id="loc-align-btn"
+          type="button"
+          class="status-seg status-loc"
+          aria-label="Align globe to current GPS location for live temperature and pressure"
+          title="Alinear a mi ubicación GPS"
+        >[LOC]</button>
+        <button
+          id="mode-toggle-bar"
+          type="button"
+          class="status-seg status-main"
+          aria-label="Toggle visualization mode between Topographic Wireframe Globe and Organic Connected Dot-Grid"
+        >
+          <span id="status-left" class="status-meta-left">M01:TOPO</span>
+          <span id="status-text" class="status-center">syncing wx telemetry...</span>
+          <span id="status-right" class="status-meta-right">[GRID]</span>
+        </button>
+      </div>
     </footer>
   </main>
 
@@ -279,6 +323,7 @@
       const hudLat = document.getElementById('hud-lat');
       const hudLon = document.getElementById('hud-lon');
       const statusBar = document.getElementById('mode-toggle-bar');
+      const locAlignBtn = document.getElementById('loc-align-btn');
       const statusLeft = document.getElementById('status-left');
       const statusText = document.getElementById('status-text');
       const statusRight = document.getElementById('status-right');
@@ -328,6 +373,12 @@
         return [c, 0, s, 0, 1, 0, -s, 0, c];
       }
 
+      function mat3RotZ(rad) {
+        const c = Math.cos(rad);
+        const s = Math.sin(rad);
+        return [c, -s, 0, s, c, 0, 0, 0, 1];
+      }
+
       function mat3Orthonormalize(m) {
         let r0x = m[0], r0y = m[1], r0z = m[2];
         const l0 = Math.hypot(r0x, r0y, r0z) || 1;
@@ -351,8 +402,12 @@
         return [cl * Math.sin(lonRad), Math.sin(latRad), cl * Math.cos(lonRad)];
       }
 
+      function createRotationForLatLon(latDeg, lonDeg) {
+        return mat3Mul(mat3RotX(latDeg * DEG2RAD), mat3RotY(-lonDeg * DEG2RAD));
+      }
+
       function createInitialRotation() {
-        return mat3Mul(mat3RotX(INIT_LAT_DEG * DEG2RAD), mat3RotY(-INIT_LON_DEG * DEG2RAD));
+        return createRotationForLatLon(INIT_LAT_DEG, INIT_LON_DEG);
       }
 
       // =========================================================================
@@ -371,6 +426,9 @@
         exactPoint: null,   // { lat, lon, tempC, pressure } from debounced 1-point fetch
         pointTimer: null,
         pointAbort: null,
+        statusNotice: '',
+        noticeTimer: null,
+        locating: false,
       };
 
       // Fallback synoptic model (used only during initial 300ms load or if offline)
@@ -526,44 +584,71 @@
         }
       }
 
+      function showStatusNotice(msg, durationMs = 2600) {
+        weather.statusNotice = msg;
+        if (weather.noticeTimer) clearTimeout(weather.noticeTimer);
+        updateStatusBarText();
+        if (durationMs > 0) {
+          weather.noticeTimer = setTimeout(() => {
+            weather.statusNotice = '';
+            updateStatusBarText();
+          }, durationMs);
+        }
+      }
+
+      async function fetchExactPointWeather(latDeg, lonDeg) {
+        if (weather.pointAbort) weather.pointAbort.abort();
+        weather.pointAbort = new AbortController();
+        try {
+          const url = `https://api.open-meteo.com/v1/forecast?latitude=${latDeg.toFixed(4)}&longitude=${lonDeg.toFixed(4)}&current=pressure_msl,temperature_2m&timezone=GMT`;
+          const res = await fetch(url, { signal: weather.pointAbort.signal });
+          if (!res.ok) return;
+          const data = await res.json();
+          const cur = data?.current;
+          if (cur && typeof cur.temperature_2m === 'number' && typeof cur.pressure_msl === 'number') {
+            weather.exactPoint = {
+              lat: latDeg,
+              lon: lonDeg,
+              tempC: cur.temperature_2m,
+              pressure: cur.pressure_msl,
+            };
+            if (!weather.updatedUtc && cur.time && cur.time.includes('T')) {
+              weather.updatedUtc = cur.time.split('T')[1].slice(0, 5) + 'z';
+            }
+            weather.live = true;
+            updateTelemetryHUD();
+          }
+        } catch (_) {
+          // Ignore aborted or transient point requests
+        }
+      }
+
       function scheduleExactPointFetch() {
         if (!weather.live) return;
         if (weather.pointTimer) clearTimeout(weather.pointTimer);
-        weather.pointTimer = setTimeout(async () => {
+        weather.pointTimer = setTimeout(() => {
           const { latDeg, lonDeg } = getCenterLatLon();
-          if (weather.pointAbort) weather.pointAbort.abort();
-          weather.pointAbort = new AbortController();
-          try {
-            const url = `https://api.open-meteo.com/v1/forecast?latitude=${latDeg.toFixed(3)}&longitude=${lonDeg.toFixed(3)}&current=pressure_msl,temperature_2m&timezone=GMT`;
-            const res = await fetch(url, { signal: weather.pointAbort.signal });
-            if (!res.ok) return;
-            const data = await res.json();
-            const cur = data?.current;
-            if (cur && typeof cur.temperature_2m === 'number' && typeof cur.pressure_msl === 'number') {
-              weather.exactPoint = {
-                lat: latDeg,
-                lon: lonDeg,
-                tempC: cur.temperature_2m,
-                pressure: cur.pressure_msl,
-              };
-              updateTelemetryHUD();
-            }
-          } catch (_) {
-            // Ignore aborted or transient point requests
-          }
+          fetchExactPointWeather(latDeg, lonDeg);
         }, 450);
       }
 
       // =========================================================================
       // MODE 1: TOPOGRAPHIC WIREFRAME GLOBE + CONTINENTS + REAL-TIME ISOBARS
       // =========================================================================
+      const ZOOM_MIN = 0.70;
+      const ZOOM_MAX = 2.60;
+
       const globe = {
         rot: createInitialRotation(),
         velX: 0,
         velY: 0,
+        zoom: 1.0,
+        targetZoom: 1.0,
         dragging: false,
         lastX: 0,
         lastY: 0,
+        alignAnim: null, // { from, to, t, duration }
+        userLoc: null,   // { lat, lon, vec }
         meridians: [],
         parallels: [],
         coastlines: [],
@@ -909,20 +994,45 @@
       }
 
       function updateStatusBarText() {
+        if (weather.locating) {
+          locAlignBtn.textContent = '◎ LOC';
+          locAlignBtn.classList.remove('locked');
+        } else if (globe.userLoc) {
+          const { latDeg, lonDeg } = getCenterLatLon();
+          const isCentered = Math.hypot(globe.userLoc.lat - latDeg, globe.userLoc.lon - lonDeg) < 2.0;
+          locAlignBtn.textContent = isCentered ? '◉ LOC' : '[LOC]';
+          locAlignBtn.classList.toggle('locked', isCentered);
+        } else {
+          locAlignBtn.textContent = '[LOC]';
+          locAlignBtn.classList.remove('locked');
+        }
+
+        if (weather.statusNotice) {
+          statusLeft.textContent = activeMode === 'grid' ? 'M02:GRID' : 'M01:TOPO';
+          statusRight.textContent = activeMode === 'grid' ? '[TOPO]' : '[GRID]';
+          statusText.textContent = weather.statusNotice;
+          return;
+        }
+
         if (activeMode === 'grid') {
           statusLeft.textContent = 'M02:GRID';
           statusText.textContent = 'nfc module connected';
           statusRight.textContent = '[TOPO]';
           return;
         }
+
         statusLeft.textContent = 'M01:TOPO';
         statusRight.textContent = '[GRID]';
-        if (weather.live) {
+        if (weather.live || weather.exactPoint) {
           const { latDeg, lonDeg } = getCenterLatLon();
           const useExact = weather.exactPoint &&
             Math.hypot(weather.exactPoint.lat - latDeg, weather.exactPoint.lon - lonDeg) < 0.8;
           const p = useExact ? weather.exactPoint.pressure : sampleLivePressureAtLatLon(latDeg, lonDeg);
-          statusText.textContent = `wx live · ${p.toFixed(1)} hPa · ${weather.updatedUtc}`;
+          const atUserLoc = globe.userLoc &&
+            Math.hypot(globe.userLoc.lat - latDeg, globe.userLoc.lon - lonDeg) < 2.0;
+          const prefix = atUserLoc ? 'loc' : 'wx live';
+          const utcSuffix = weather.updatedUtc ? ` · ${weather.updatedUtc}` : '';
+          statusText.textContent = `${prefix} · ${p.toFixed(1)} hPa${utcSuffix}`;
         } else if (weather.syncing) {
           statusText.textContent = 'syncing wx telemetry...';
         } else {
@@ -935,7 +1045,7 @@
         hudLat.textContent = formatDMS(latDeg, 'N', 'S');
         hudLon.textContent = formatDMS(lonDeg, 'E', 'W');
 
-        if (weather.live) {
+        if (weather.live || weather.exactPoint) {
           const useExact = weather.exactPoint &&
             Math.hypot(weather.exactPoint.lat - latDeg, weather.exactPoint.lon - lonDeg) < 0.8;
           const tempC = useExact ? weather.exactPoint.tempC : sampleLiveTempAtLatLon(latDeg, lonDeg);
@@ -991,7 +1101,28 @@
       }
 
       function renderGlobe(dt) {
-        if (!globe.dragging) {
+        // Smooth zoom easing
+        const zoomEase = 1 - Math.exp(-dt * 14);
+        globe.zoom += (globe.targetZoom - globe.zoom) * zoomEase;
+
+        // Smooth GPS / reset alignment animation
+        if (globe.alignAnim) {
+          globe.alignAnim.t += dt / globe.alignAnim.duration;
+          const u = Math.min(1, globe.alignAnim.t);
+          const ease = 1 - Math.pow(1 - u, 3);
+          const nextM = new Array(9);
+          for (let i = 0; i < 9; i++) {
+            nextM[i] = globe.alignAnim.from[i] + (globe.alignAnim.to[i] - globe.alignAnim.from[i]) * ease;
+          }
+          mat3Orthonormalize(nextM);
+          globe.rot = nextM;
+          updateTelemetryHUD();
+          if (u >= 1) {
+            globe.rot = globe.alignAnim.to.slice();
+            globe.alignAnim = null;
+            updateTelemetryHUD();
+          }
+        } else if (!globe.dragging) {
           if (Math.abs(globe.velX) > 1e-5 || Math.abs(globe.velY) > 1e-5) {
             const stepM = mat3Mul(mat3RotX(globe.velY), mat3RotY(globe.velX));
             globe.rot = mat3Mul(stepM, globe.rot);
@@ -1009,7 +1140,7 @@
         const cx = width * 0.5;
         const cy = height * 0.5;
         const minDim = Math.min(width, height);
-        const R = Math.max(76, minDim * 0.375);
+        const R = Math.max(76, minDim * 0.375) * globe.zoom;
         const m = globe.rot;
 
         // 1. Spherical dotted graticule (stroke-dasharray: 1 4)
@@ -1107,7 +1238,6 @@
           const sx = cx + rx * R;
           const sy = cy - ry * R;
 
-          // Pure black OLED knockout so glyph stays razor-legible over isobars & coastlines
           ctx.fillStyle = COLOR_BG;
           ctx.beginPath();
           ctx.arc(sx, sy, 8.5, 0, Math.PI * 2);
@@ -1117,11 +1247,39 @@
           ctx.fillStyle = `rgba(230, 240, 245, ${alpha.toFixed(3)})`;
           ctx.fillText(mk.type, sx, sy);
 
-          // Microscopic barometric value beneath H/L when live weather is active
           if (weather.live && typeof mk.val === 'number') {
             ctx.font = `400 8px ${MONO_FONT}`;
             ctx.fillStyle = `rgba(165, 201, 216, ${(alpha * 0.78).toFixed(3)})`;
             ctx.fillText(String(Math.round(mk.val)), sx, sy + 11.5);
+          }
+        }
+
+        // 5. Subtle OLED GPS target reticle when user location is locked
+        if (globe.userLoc) {
+          const uv = globe.userLoc.vec;
+          const rx = m[0] * uv[0] + m[1] * uv[1] + m[2] * uv[2];
+          const ry = m[3] * uv[0] + m[4] * uv[1] + m[5] * uv[2];
+          const rz = m[6] * uv[0] + m[7] * uv[1] + m[8] * uv[2];
+          if (rz > 0.08) {
+            const alpha = Math.min(1, (rz - 0.08) / 0.2);
+            const sx = cx + rx * R;
+            const sy = cy - ry * R;
+
+            ctx.strokeStyle = `rgba(165, 201, 216, ${(alpha * 0.92).toFixed(3)})`;
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.arc(sx, sy, 5, 0, Math.PI * 2);
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.moveTo(sx - 9, sy); ctx.lineTo(sx - 6, sy);
+            ctx.moveTo(sx + 6, sy); ctx.lineTo(sx + 9, sy);
+            ctx.moveTo(sx, sy - 9); ctx.lineTo(sx, sy - 6);
+            ctx.moveTo(sx, sy + 6); ctx.lineTo(sx, sy + 9);
+            ctx.stroke();
+
+            ctx.fillStyle = `rgba(230, 240, 245, ${alpha.toFixed(3)})`;
+            ctx.fillRect(sx - 1, sy - 1, 2, 2);
           }
         }
         ctx.restore();
@@ -1288,6 +1446,13 @@
           if (grid.ripples[i].t > 5.5) grid.ripples.splice(i, 1);
         }
 
+        // Gather all active multi-touch pointers (plus desktop hover cursor if active)
+        const fieldPts = [];
+        for (const p of activePointers.values()) fieldPts.push(p);
+        if (fieldPts.length === 0 && grid.pointerActive) {
+          fieldPts.push({ x: grid.pointerX, y: grid.pointerY });
+        }
+
         const posX = Array.from({ length: GRID_N }, () => new Float32Array(GRID_N));
         const posY = Array.from({ length: GRID_N }, () => new Float32Array(GRID_N));
         const rad = Array.from({ length: GRID_N }, () => new Float32Array(GRID_N));
@@ -1307,26 +1472,33 @@
             }
 
             let targetDx = 0, targetDy = 0;
-            if (grid.pointerActive) {
-              const vx = grid.pointerX - bx, vy = grid.pointerY - by;
+            const infR = pitch * 2.45;
+            for (let pIdx = 0; pIdx < fieldPts.length; pIdx++) {
+              const fp = fieldPts[pIdx];
+              const vx = fp.x - bx, vy = fp.y - by;
               const dist = Math.hypot(vx, vy);
-              const infR = pitch * 2.45;
               if (dist < infR) {
                 const f = Math.pow(1 - dist / infR, 2);
                 breath += f * 0.17;
                 if (dist > 1) {
                   const pull = f * pitch * 0.11;
-                  targetDx = (vx / dist) * pull;
-                  targetDy = (vy / dist) * pull;
+                  targetDx += (vx / dist) * pull;
+                  targetDy += (vy / dist) * pull;
                 }
               }
+            }
+            const pullMag = Math.hypot(targetDx, targetDy);
+            const maxPull = pitch * 0.18;
+            if (pullMag > maxPull) {
+              targetDx = (targetDx / pullMag) * maxPull;
+              targetDy = (targetDy / pullMag) * maxPull;
             }
 
             cell.dx += (targetDx - cell.dx) * ease;
             cell.dy += (targetDy - cell.dy) * ease;
             posX[r][c] = bx + cell.dx;
             posY[r][c] = by + cell.dy;
-            rad[r][c] = baseR * cell.scale * breath;
+            rad[r][c] = baseR * cell.scale * Math.min(1.42, breath);
           }
         }
 
@@ -1334,9 +1506,13 @@
           for (let c = 0; c < GRID_N - 1; c++) {
             const g1 = grid.cells[r][c].group, g2 = grid.cells[r][c + 1].group;
             let target = g1 > 0 && g1 === g2 ? 0.90 + 0.10 * Math.sin(timeSec * 1.8 + r * 0.9 + c * 0.6) : 0;
-            if (target > 0 && grid.pointerActive) {
-              const dist = Math.hypot(grid.pointerX - 0.5 * (posX[r][c] + posX[r][c + 1]), grid.pointerY - 0.5 * (posY[r][c] + posY[r][c + 1]));
-              if (dist < pitch * 2.2) target = Math.min(1.12, target + (1 - dist / (pitch * 2.2)) * 0.24);
+            if (target > 0 && fieldPts.length) {
+              const mx = 0.5 * (posX[r][c] + posX[r][c + 1]);
+              const my = 0.5 * (posY[r][c] + posY[r][c + 1]);
+              for (let pIdx = 0; pIdx < fieldPts.length; pIdx++) {
+                const dist = Math.hypot(fieldPts[pIdx].x - mx, fieldPts[pIdx].y - my);
+                if (dist < pitch * 2.2) target = Math.min(1.14, target + (1 - dist / (pitch * 2.2)) * 0.24);
+              }
             }
             grid.hEdges[r][c] += (target - grid.hEdges[r][c]) * ease;
           }
@@ -1346,9 +1522,13 @@
           for (let c = 0; c < GRID_N; c++) {
             const g1 = grid.cells[r][c].group, g2 = grid.cells[r + 1][c].group;
             let target = g1 > 0 && g1 === g2 ? 0.90 + 0.10 * Math.cos(timeSec * 1.7 + r * 0.7 + c * 0.8) : 0;
-            if (target > 0 && grid.pointerActive) {
-              const dist = Math.hypot(grid.pointerX - 0.5 * (posX[r][c] + posX[r + 1][c]), grid.pointerY - 0.5 * (posY[r][c] + posY[r + 1][c]));
-              if (dist < pitch * 2.2) target = Math.min(1.12, target + (1 - dist / (pitch * 2.2)) * 0.24);
+            if (target > 0 && fieldPts.length) {
+              const mx = 0.5 * (posX[r][c] + posX[r + 1][c]);
+              const my = 0.5 * (posY[r][c] + posY[r + 1][c]);
+              for (let pIdx = 0; pIdx < fieldPts.length; pIdx++) {
+                const dist = Math.hypot(fieldPts[pIdx].x - mx, fieldPts[pIdx].y - my);
+                if (dist < pitch * 2.2) target = Math.min(1.14, target + (1 - dist / (pitch * 2.2)) * 0.24);
+              }
             }
             grid.vEdges[r][c] += (target - grid.vEdges[r][c]) * ease;
           }
@@ -1359,9 +1539,11 @@
             if (grid.cells[r][c].scale < 0.35) {
               const bx = startX + c * pitch, by = startY + r * pitch;
               let dotAlpha = 0.25;
-              if (grid.pointerActive) {
-                const dist = Math.hypot(grid.pointerX - bx, grid.pointerY - by);
-                if (dist < pitch * 1.4) dotAlpha = 0.25 + (1 - dist / (pitch * 1.4)) * 0.45;
+              for (let pIdx = 0; pIdx < fieldPts.length; pIdx++) {
+                const dist = Math.hypot(fieldPts[pIdx].x - bx, fieldPts[pIdx].y - by);
+                if (dist < pitch * 1.4) {
+                  dotAlpha = Math.max(dotAlpha, 0.25 + (1 - dist / (pitch * 1.4)) * 0.45);
+                }
               }
               ctx.fillStyle = `rgba(230, 240, 245, ${dotAlpha.toFixed(3)})`;
               ctx.beginPath();
@@ -1413,7 +1595,7 @@
       }
 
       // =========================================================================
-      // MODE SWITCHING & TERMINAL STATUS BAR
+      // MODE SWITCHING, GPS ALIGNMENT & TERMINAL STATUS BAR
       // =========================================================================
       function toggleMode() {
         activeMode = activeMode === 'globe' ? 'grid' : 'globe';
@@ -1427,29 +1609,124 @@
         window.setTimeout(() => statusBar.classList.remove('flash'), 90);
       }
 
+      function animateGlobeToLatLon(latDeg, lonDeg, targetZoom = 1.15) {
+        if (activeMode !== 'globe') {
+          activeMode = 'globe';
+          canvas.classList.remove('mode-grid');
+        }
+        globe.velX = 0;
+        globe.velY = 0;
+        globe.alignAnim = {
+          from: globe.rot.slice(),
+          to: createRotationForLatLon(latDeg, lonDeg),
+          t: 0,
+          duration: 0.72,
+        };
+        globe.targetZoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, targetZoom));
+        updateStatusBarText();
+      }
+
+      function alignToUserLocation() {
+        locAlignBtn.classList.add('flash');
+        window.setTimeout(() => locAlignBtn.classList.remove('flash'), 90);
+
+        if (!('geolocation' in navigator)) {
+          showStatusNotice('gps unavailable · drag globe');
+          return;
+        }
+
+        weather.locating = true;
+        showStatusNotice('acquiring gps...', 0);
+
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            const lat = pos.coords.latitude;
+            const lon = pos.coords.longitude;
+            weather.locating = false;
+            weather.statusNotice = '';
+            if (weather.noticeTimer) clearTimeout(weather.noticeTimer);
+
+            globe.userLoc = {
+              lat,
+              lon,
+              vec: latLonToVec3(lat * DEG2RAD, lon * DEG2RAD),
+            };
+            animateGlobeToLatLon(lat, lon, Math.max(globe.targetZoom, 1.15));
+            fetchExactPointWeather(lat, lon);
+          },
+          (err) => {
+            weather.locating = false;
+            const msg = err && err.code === 1 ? 'gps denied · drag globe' : 'gps timeout · drag globe';
+            showStatusNotice(msg, 2800);
+          },
+          { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+        );
+      }
+
       statusBar.addEventListener('click', toggleMode);
+      locAlignBtn.addEventListener('click', alignToUserLocation);
       window.addEventListener('keydown', (e) => {
         if (e.key === 'm' || e.key === 'M') toggleMode();
+        if (e.key === 'l' || e.key === 'L') alignToUserLocation();
       });
 
       // =========================================================================
-      // POINTER & TOUCH INTERACTION
+      // MULTI-TOUCH POINTER & WHEEL INTERACTION
       // =========================================================================
+      const activePointers = new Map(); // pointerId -> { x, y }
+      let pinchState = null; // { dist, angle, midX, midY }
+      let lastTapTs = 0;
+      let lastTapPos = { x: 0, y: 0 };
+
       function getCanvasPoint(e) {
         const rect = canvas.getBoundingClientRect();
         return { x: e.clientX - rect.left, y: e.clientY - rect.top };
       }
 
+      function getTwoPointerMetrics() {
+        const iter = activePointers.values();
+        const p1 = iter.next().value;
+        const p2 = iter.next().value;
+        const dx = p2.x - p1.x;
+        const dy = p2.y - p1.y;
+        return {
+          dist: Math.hypot(dx, dy) || 1,
+          angle: Math.atan2(dy, dx),
+          midX: 0.5 * (p1.x + p2.x),
+          midY: 0.5 * (p1.y + p2.y),
+        };
+      }
+
       canvas.addEventListener('pointerdown', (e) => {
         const pt = getCanvasPoint(e);
+        activePointers.set(e.pointerId, pt);
+        try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+
         if (activeMode === 'globe') {
-          globe.dragging = true;
-          globe.lastX = pt.x;
-          globe.lastY = pt.y;
+          globe.alignAnim = null;
           globe.velX = 0;
           globe.velY = 0;
-          canvas.classList.add('dragging');
-          canvas.setPointerCapture(e.pointerId);
+
+          if (activePointers.size === 1) {
+            // Check double-tap to smoothly reset zoom to 1.0x
+            const now = performance.now();
+            if (now - lastTapTs < 300 && Math.hypot(pt.x - lastTapPos.x, pt.y - lastTapPos.y) < 32) {
+              globe.targetZoom = 1.0;
+              lastTapTs = 0;
+            } else {
+              lastTapTs = now;
+              lastTapPos = pt;
+            }
+            globe.dragging = true;
+            globe.lastX = pt.x;
+            globe.lastY = pt.y;
+            pinchState = null;
+            canvas.classList.add('dragging');
+          } else if (activePointers.size >= 2) {
+            globe.dragging = true;
+            pinchState = getTwoPointerMetrics();
+            canvas.classList.add('dragging');
+          }
         } else {
           grid.pointerActive = true;
           grid.pointerX = pt.x;
@@ -1460,19 +1737,51 @@
 
       canvas.addEventListener('pointermove', (e) => {
         const pt = getCanvasPoint(e);
+        const isTracked = activePointers.has(e.pointerId);
+        if (isTracked) activePointers.set(e.pointerId, pt);
+
         if (activeMode === 'globe') {
-          if (!globe.dragging) return;
-          const dx = pt.x - globe.lastX;
-          const dy = pt.y - globe.lastY;
-          globe.lastX = pt.x;
-          globe.lastY = pt.y;
-          const ax = dx * 0.0068;
-          const ay = dy * 0.0068;
-          globe.rot = mat3Mul(mat3Mul(mat3RotX(ay), mat3RotY(ax)), globe.rot);
-          mat3Orthonormalize(globe.rot);
-          globe.velX = ax;
-          globe.velY = ay;
-          updateTelemetryHUD();
+          if (!globe.dragging || !isTracked) return;
+
+          if (activePointers.size >= 2) {
+            const cur = getTwoPointerMetrics();
+            if (pinchState) {
+              // 1. Pinch-to-Zoom
+              const scaleRatio = cur.dist / Math.max(10, pinchState.dist);
+              globe.targetZoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, globe.targetZoom * scaleRatio));
+
+              // 2. Two-finger Twist (Z-axis roll)
+              let dAngle = cur.angle - pinchState.angle;
+              if (dAngle > Math.PI) dAngle -= Math.PI * 2;
+              if (dAngle < -Math.PI) dAngle += Math.PI * 2;
+
+              // 3. Two-finger midpoint pan
+              const sens = 0.0068 / Math.max(0.7, globe.zoom);
+              const ax = (cur.midX - pinchState.midX) * sens;
+              const ay = (cur.midY - pinchState.midY) * sens;
+
+              const stepM = mat3Mul(mat3RotZ(-dAngle), mat3Mul(mat3RotX(ay), mat3RotY(ax)));
+              globe.rot = mat3Mul(stepM, globe.rot);
+              mat3Orthonormalize(globe.rot);
+              globe.velX = 0;
+              globe.velY = 0;
+              updateTelemetryHUD();
+            }
+            pinchState = cur;
+          } else if (activePointers.size === 1) {
+            const dx = pt.x - globe.lastX;
+            const dy = pt.y - globe.lastY;
+            globe.lastX = pt.x;
+            globe.lastY = pt.y;
+            const sens = 0.0068 / Math.max(0.7, globe.zoom);
+            const ax = dx * sens;
+            const ay = dy * sens;
+            globe.rot = mat3Mul(mat3Mul(mat3RotX(ay), mat3RotY(ax)), globe.rot);
+            mat3Orthonormalize(globe.rot);
+            globe.velX = ax;
+            globe.velY = ay;
+            updateTelemetryHUD();
+          }
         } else {
           grid.pointerActive = true;
           grid.pointerX = pt.x;
@@ -1480,21 +1789,53 @@
         }
       });
 
-      function endGlobeDrag(e) {
-        if (!globe.dragging) return;
-        globe.dragging = false;
-        canvas.classList.remove('dragging');
+      function endPointer(e) {
+        activePointers.delete(e.pointerId);
         if (e && canvas.hasPointerCapture(e.pointerId)) {
-          canvas.releasePointerCapture(e.pointerId);
+          try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
         }
-        scheduleExactPointFetch();
+
+        if (activeMode === 'globe') {
+          if (activePointers.size >= 2) {
+            pinchState = getTwoPointerMetrics();
+          } else if (activePointers.size === 1) {
+            // Smoothly hand back to single-finger drag without jump
+            const remaining = activePointers.values().next().value;
+            globe.lastX = remaining.x;
+            globe.lastY = remaining.y;
+            globe.velX = 0;
+            globe.velY = 0;
+            pinchState = null;
+          } else {
+            globe.dragging = false;
+            pinchState = null;
+            canvas.classList.remove('dragging');
+            scheduleExactPointFetch();
+          }
+        } else if (activePointers.size === 0 && e.pointerType === 'touch') {
+          grid.pointerActive = false;
+        }
       }
 
-      canvas.addEventListener('pointerup', endGlobeDrag);
-      canvas.addEventListener('pointercancel', endGlobeDrag);
-      canvas.addEventListener('pointerleave', () => {
-        grid.pointerActive = false;
+      canvas.addEventListener('pointerup', endPointer);
+      canvas.addEventListener('pointercancel', endPointer);
+      canvas.addEventListener('pointerleave', (e) => {
+        if (e.pointerType !== 'touch' && activePointers.size === 0) {
+          grid.pointerActive = false;
+        }
       });
+
+      // Desktop mouse-wheel / trackpad pinch zoom on the globe
+      canvas.addEventListener('wheel', (e) => {
+        if (activeMode !== 'globe') return;
+        e.preventDefault();
+        const factor = Math.exp(-e.deltaY * 0.0018);
+        globe.targetZoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, globe.targetZoom * factor));
+      }, { passive: false });
+
+      // Prevent iOS Safari from intercepting 2-finger pinch gestures on the OLED canvas
+      canvas.addEventListener('gesturestart', (e) => e.preventDefault());
+      canvas.addEventListener('gesturechange', (e) => e.preventDefault());
 
       // =========================================================================
       // RESIZE & RENDER LOOP
