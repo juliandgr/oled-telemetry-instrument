@@ -533,7 +533,7 @@
 
     <div id="wx-timeline" class="timeline-wrap" aria-label="7-day weather simulation timeline">
       <button id="tl-play-btn" type="button" class="tl-play" aria-label="Play or pause 7-day simulation">▶</button>
-      <button id="tl-layer-btn" type="button" class="tl-play" style="width:auto;padding:0 7px;" aria-label="Cycle globe layer between isobars, cloud dots, and both" title="Toggle Isobars / Cloud Dots (C)">ISO</button>
+      <button id="tl-layer-btn" type="button" class="tl-play" style="width:auto;padding:0 7px;" aria-label="Cycle globe layer between isobars, cloud dots, both, and wind vectors" title="Toggle Isobars / Clouds / Wind (C)">ISO</button>
       <input id="tl-slider" type="range" class="tl-slider" min="0" max="27" step="0.05" value="0" aria-label="Scrub 7-day synoptic forecast hour" />
       <span id="tl-label" class="tl-label">+00h · LIVE</span>
     </div>
@@ -740,7 +740,7 @@
       // =========================================================================
       const WX_SIM_LATS = [-72, -48, -24, 0, 24, 48, 72];
       const WX_SIM_LONS = [-165, -135, -105, -75, -45, -15, 15, 45, 75, 105, 135, 165];
-      const WX_CACHE_KEY = 'oled_wx_7d_v2';
+      const WX_CACHE_KEY = 'oled_wx_7d_v3';
       const WX_CACHE_TTL_MS = 60 * 60 * 1000; // 60 min cache to conserve free API quota
       const WX_REFRESH_MS = 60 * 60 * 1000;
       const SIM_FRAME_COUNT = 28; // 7 days * 4 synoptic frames/day (every 6h)
@@ -750,12 +750,12 @@
         syncing: true,
         updatedUtc: '',
         samples: null,        // Current interpolated [{ x, y, z, wArea, p, t, c }]
-        frames: null,         // Array of 28 synoptic frames: { timeIso, label, pArr[], tArr[], cArr[] }
+        frames: null,         // Array of 28 synoptic frames: { timeIso, label, pArr[], tArr[], cArr[], wxArr[], wyArr[], wzArr[] }
         coords: null,         // Static 86 unit-sphere coordinates [{ x, y, z, wArea }]
         simFrame: 0,          // Continuous float [0..27]
         lastBuiltFrame: -1,
         playing: false,
-        globeLayer: 'iso',    // 'iso' | 'cld' | 'both'
+        globeLayer: 'iso',    // 'iso' | 'cld' | 'both' | 'wnd'
         exactPoint: null,     // { lat, lon, tempC, pressure } from debounced 1-point fetch
         pointTimer: null,
         pointAbort: null,
@@ -863,6 +863,46 @@
 
       let cachedIsoVals = null;
       let cachedCloudVals = null;
+      let cachedWindX = null;
+      let cachedWindY = null;
+      let cachedWindZ = null;
+      const WIND_VERTS_COUNT = 642; // subdiv=3 exact geodesic subgrid (even spacing, crisp readability)
+
+      // Pole-safe geostrophic fallback wind derived from the pressure gradient (flows along isobars!)
+      function sampleFallbackWindVec(x, y, z) {
+        const eps = 0.03;
+        // Build orthonormal tangent basis (t1, t2) at (x, y, z)
+        const refX = Math.abs(y) < 0.9 ? 0 : 1;
+        const refY = Math.abs(y) < 0.9 ? 1 : 0;
+        let t1x = refY * z - 0 * y;
+        let t1y = 0 * x - refX * z;
+        let t1z = refX * y - refY * x;
+        const l1 = Math.hypot(t1x, t1y, t1z) || 1;
+        t1x /= l1; t1y /= l1; t1z /= l1;
+        const t2x = y * t1z - z * t1y;
+        const t2y = z * t1x - x * t1z;
+        const t2z = x * t1y - y * t1x;
+
+        const g1 = (sampleFallbackPressure(x + t1x * eps, y + t1y * eps, z + t1z * eps) -
+                    sampleFallbackPressure(x - t1x * eps, y - t1y * eps, z - t1z * eps)) / (2 * eps);
+        const g2 = (sampleFallbackPressure(x + t2x * eps, y + t2y * eps, z + t2z * eps) -
+                    sampleFallbackPressure(x - t2x * eps, y - t2y * eps, z - t2z * eps)) / (2 * eps);
+
+        // Rotate gradient 90° by Coriolis hemisphere sign (CCW around L in NH, CW in SH)
+        const coriolisSign = y >= 0 ? 1 : -1;
+        const gx = g1 * t1x + g2 * t2x;
+        const gy = g1 * t1y + g2 * t2y;
+        const gz = g1 * t1z + g2 * t2z;
+        // n × ∇P gives tangential geostrophic flow
+        let wx = coriolisSign * (y * gz - z * gy);
+        let wy = coriolisSign * (z * gx - x * gz);
+        let wz = coriolisSign * (x * gy - y * gx);
+        // Scale hPa/rad to plausible km/h (capped at 78 km/h)
+        const rawMag = Math.hypot(wx, wy, wz);
+        const spd = Math.min(78, rawMag * 1.15);
+        const s = rawMag > 1e-5 ? spd / rawMag : 0;
+        return [wx * s, wy * s, wz * s];
+      }
 
       const INV_2CLD_SIGMA2 = 1 / (2 * 0.21 * 0.21);
 
@@ -928,8 +968,14 @@
           const fr = weather.frames[fi];
           const icoP = new Float32Array(nV);
           const icoC = new Float32Array(nV);
+          const icoWX = new Float32Array(WIND_VERTS_COUNT);
+          const icoWY = new Float32Array(WIND_VERTS_COUNT);
+          const icoWZ = new Float32Array(WIND_VERTS_COUNT);
           const pArr = fr.pArr;
           const cArr = fr.cArr;
+          const wxArr = fr.wxArr;
+          const wyArr = fr.wyArr;
+          const wzArr = fr.wzArr;
           for (let vi = 0; vi < nV; vi++) {
             const wRowP = weightsP[vi];
             let p = 0;
@@ -948,9 +994,32 @@
             } else {
               icoC[vi] = sampleFallbackCloud(verts[vi][0], verts[vi][1], verts[vi][2]);
             }
+
+            if (vi < WIND_VERTS_COUNT && wxArr && wyArr && wzArr) {
+              const wRowW = weightsC[vi];
+              let wx = 0, wy = 0, wz = 0;
+              for (let k = 0; k < wRowW.idxs.length; k++) {
+                const idx = wRowW.idxs[k];
+                const w = wRowW.ws[k];
+                wx += wxArr[idx] * w;
+                wy += wyArr[idx] * w;
+                wz += wzArr[idx] * w;
+              }
+              // Project smoothly onto the tangent plane at vertex vi
+              const [vx, vy, vz] = verts[vi];
+              const dot = wx * vx + wy * vy + wz * vz;
+              icoWX[vi] = wx - dot * vx;
+              icoWY[vi] = wy - dot * vy;
+              icoWZ[vi] = wz - dot * vz;
+            }
           }
           fr.icoP = icoP;
           fr.icoC = icoC;
+          if (wxArr && wyArr && wzArr) {
+            fr.icoWX = icoWX;
+            fr.icoWY = icoWY;
+            fr.icoWZ = icoWZ;
+          }
         }
       }
 
@@ -992,9 +1061,28 @@
               }
             }
           }
+          if (f0.icoWX && f1.icoWX) {
+            if (!cachedWindX || cachedWindX.length !== WIND_VERTS_COUNT) {
+              cachedWindX = new Float32Array(WIND_VERTS_COUNT);
+              cachedWindY = new Float32Array(WIND_VERTS_COUNT);
+              cachedWindZ = new Float32Array(WIND_VERTS_COUNT);
+            }
+            for (let i = 0; i < WIND_VERTS_COUNT; i++) {
+              cachedWindX[i] = f0.icoWX[i] + (f1.icoWX[i] - f0.icoWX[i]) * alpha;
+              cachedWindY[i] = f0.icoWY[i] + (f1.icoWY[i] - f0.icoWY[i]) * alpha;
+              cachedWindZ[i] = f0.icoWZ[i] + (f1.icoWZ[i] - f0.icoWZ[i]) * alpha;
+            }
+          } else {
+            cachedWindX = null;
+            cachedWindY = null;
+            cachedWindZ = null;
+          }
         } else {
           cachedIsoVals = null;
           cachedCloudVals = null;
+          cachedWindX = null;
+          cachedWindY = null;
+          cachedWindZ = null;
         }
 
         weather.lastBuiltFrame = clamped;
@@ -1054,7 +1142,7 @@
         try {
           const lats = coords.map((p) => p[0]).join(',');
           const lons = coords.map((p) => p[1]).join(',');
-          const url = `https://api.open-meteo.com/v1/forecast?latitude=${lats}&longitude=${lons}&hourly=pressure_msl,temperature_2m,cloud_cover&forecast_days=7&timezone=GMT`;
+          const url = `https://api.open-meteo.com/v1/forecast?latitude=${lats}&longitude=${lons}&hourly=pressure_msl,temperature_2m,cloud_cover,wind_speed_10m,wind_direction_10m&forecast_days=7&timezone=GMT`;
           const res = await fetch(url);
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           const data = await res.json();
@@ -1069,14 +1157,32 @@
             const pArr = new Array(coords.length);
             const tArr = new Array(coords.length);
             const cArr = new Array(coords.length);
+            const wxArr = new Array(coords.length);
+            const wyArr = new Array(coords.length);
+            const wzArr = new Array(coords.length);
             for (let i = 0; i < coords.length; i++) {
               const hr = data[i]?.hourly || {};
               const pv = hr.pressure_msl?.[hIdx];
               const tv = hr.temperature_2m?.[hIdx];
               const cv = hr.cloud_cover?.[hIdx];
+              const ws = typeof hr.wind_speed_10m?.[hIdx] === 'number' ? hr.wind_speed_10m[hIdx] : 0;
+              const wd = typeof hr.wind_direction_10m?.[hIdx] === 'number' ? hr.wind_direction_10m[hIdx] : 0;
               pArr[i] = typeof pv === 'number' ? Number(pv.toFixed(1)) : 1013.2;
               tArr[i] = typeof tv === 'number' ? Number(tv.toFixed(1)) : 0;
               cArr[i] = typeof cv === 'number' ? Math.round(cv) : 0;
+
+              // Convert meteorological FROM-direction to 3D TO-tangent velocity vector on unit sphere
+              const latRad = coords[i][0] * DEG2RAD;
+              const lonRad = coords[i][1] * DEG2RAD;
+              const dirRad = wd * DEG2RAD;
+              const uTo = -ws * Math.sin(dirRad); // Eastward
+              const vTo = -ws * Math.cos(dirRad); // Northward
+              const cl = Math.cos(latRad), sl = Math.sin(latRad);
+              const cn = Math.cos(lonRad), sn = Math.sin(lonRad);
+              // e = [cos(lon), 0, -sin(lon)], n = [-sin(lat)*sin(lon), cos(lat), -sin(lat)*cos(lon)]
+              wxArr[i] = Number((uTo * cn + vTo * (-sl * sn)).toFixed(2));
+              wyArr[i] = Number((vTo * cl).toFixed(2));
+              wzArr[i] = Number((uTo * (-sn) + vTo * (-sl * cn)).toFixed(2));
             }
             const iso = refTimes[hIdx] || '';
             frames.push({
@@ -1085,6 +1191,9 @@
               pArr,
               tArr,
               cArr,
+              wxArr,
+              wyArr,
+              wzArr,
             });
           }
 
@@ -1791,7 +1900,8 @@
         }
 
         const showClouds = weather.globeLayer === 'cld' || weather.globeLayer === 'both';
-        const showIsobars = weather.globeLayer === 'iso' || weather.globeLayer === 'both';
+        const showWind = weather.globeLayer === 'wnd';
+        const showIsobars = weather.globeLayer === 'iso' || weather.globeLayer === 'both' || showWind;
 
         // 2b. High-contrast cloud dot-matrix aligned cleanly on the geodesic icosphere grid
         if (showClouds) {
@@ -1906,6 +2016,88 @@
           ctx.lineWidth = 1.1;
           ctx.strokeStyle = 'rgba(230, 240, 245, 0.95)';
           ctx.stroke();
+        }
+
+        // 3b. Minimal wind vector triangles on the subdiv=3 geodesic grid (batched into 3 speed buckets)
+        if (showWind) {
+          const ico = getGeodesicIcosphere(4);
+          const verts = ico.verts;
+          const Rw = R * 1.005;
+          const zoomScale = Math.max(0.75, Math.min(1.65, Math.sqrt(globe.zoom)));
+          const hasLiveWind = !!(cachedWindX && cachedWindY && cachedWindZ);
+
+          // 3 speed tiers in exact OLED palette: Ice Blue (light/mid) -> Ice White (strong)
+          const wStyles = [
+            'rgba(165, 201, 216, 0.42)',
+            'rgba(165, 201, 216, 0.76)',
+            'rgba(230, 240, 245, 0.94)',
+          ];
+          const wTris = [[], [], []];
+
+          for (let i = 0; i < WIND_VERTS_COUNT; i++) {
+            const p = verts[i];
+            const rz = m[6] * p[0] + m[7] * p[1] + m[8] * p[2];
+            if (rz <= 0.08) continue;
+
+            let wx, wy, wz;
+            if (hasLiveWind) {
+              wx = cachedWindX[i];
+              wy = cachedWindY[i];
+              wz = cachedWindZ[i];
+            } else {
+              const v = sampleFallbackWindVec(p[0], p[1], p[2]);
+              wx = v[0]; wy = v[1]; wz = v[2];
+            }
+
+            const spd = Math.hypot(wx, wy, wz);
+            if (spd < 1.2) continue;
+
+            // Project wind vector into camera screen space (x right, y up -> canvas y down)
+            const sxv = m[0] * wx + m[1] * wy + m[2] * wz;
+            const syv = -(m[3] * wx + m[4] * wy + m[5] * wz);
+            const sLen = Math.hypot(sxv, syv);
+            if (sLen < 1e-4) continue;
+            const ux = sxv / sLen;
+            const uy = syv / sLen;
+            const pxn = -uy;
+            const pyn = ux;
+
+            const rx = m[0] * p[0] + m[1] * p[1] + m[2] * p[2];
+            const ry = m[3] * p[0] + m[4] * p[1] + m[5] * p[2];
+            const cxp = cx + rx * Rw;
+            const cyp = cy - ry * Rw;
+
+            const norm = Math.min(1, spd / 62);
+            const len = (5.0 + norm * 7.5) * zoomScale;
+            const halfW = (2.0 + norm * 1.45) * zoomScale;
+
+            // Elongated sharp arrowhead triangle centered at grid vertex
+            const tipX = cxp + ux * (len * 0.62);
+            const tipY = cyp + uy * (len * 0.62);
+            const baseX = cxp - ux * (len * 0.38);
+            const baseY = cyp - uy * (len * 0.38);
+
+            const bi = norm < 0.34 ? 0 : norm < 0.68 ? 1 : 2;
+            wTris[bi].push(
+              tipX, tipY,
+              baseX + pxn * halfW, baseY + pyn * halfW,
+              baseX - pxn * halfW, baseY - pyn * halfW
+            );
+          }
+
+          for (let bi = 0; bi < 3; bi++) {
+            const arr = wTris[bi];
+            if (!arr.length) continue;
+            ctx.fillStyle = wStyles[bi];
+            ctx.beginPath();
+            for (let k = 0; k < arr.length; k += 6) {
+              ctx.moveTo(arr[k], arr[k + 1]);
+              ctx.lineTo(arr[k + 2], arr[k + 3]);
+              ctx.lineTo(arr[k + 4], arr[k + 5]);
+              ctx.closePath();
+            }
+            ctx.fill();
+          }
         }
 
         // Subtle limb attenuation vignette mask
@@ -2596,10 +2788,13 @@
       }
 
       function cycleGlobeLayer() {
-        const order = ['iso', 'cld', 'both'];
+        const order = ['iso', 'cld', 'both', 'wnd'];
         const next = order[(order.indexOf(weather.globeLayer) + 1) % order.length];
         weather.globeLayer = next;
-        tlLayerBtn.textContent = next === 'iso' ? 'ISO' : next === 'cld' ? 'CLD' : 'ISO+CLD';
+        tlLayerBtn.textContent =
+          next === 'iso' ? 'ISO' :
+          next === 'cld' ? 'CLD' :
+          next === 'both' ? 'ISO+CLD' : 'WND';
         tlLayerBtn.classList.toggle('playing', next !== 'iso');
       }
 
