@@ -25,10 +25,23 @@
       font-variant-numeric: tabular-nums;
       letter-spacing: 0.06em;
       overflow: hidden;
+      overscroll-behavior: none;
+      touch-action: manipulation;
+      -webkit-text-size-adjust: 100%;
+      -webkit-tap-highlight-color: transparent;
       -webkit-font-smoothing: antialiased;
       -moz-osx-font-smoothing: grayscale;
       user-select: none;
       -webkit-user-select: none;
+    }
+
+    button,
+    a,
+    .status-bar,
+    .timeline-wrap,
+    .loc-menu {
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
     }
 
     .instrument-shell {
@@ -329,14 +342,16 @@
       color: #E6F0F5;
       border: none;
       border-radius: 0;
-      padding: 8px 10px;
+      padding: 6px 8px;
       font-family: inherit;
-      font-size: 10px;
-      letter-spacing: 0.05em;
+      font-size: 16px;
+      line-height: 1.2;
+      letter-spacing: 0.04em;
       outline: none;
     }
 
     .loc-input::placeholder {
+      font-size: 10px;
       color: rgba(230, 240, 245, 0.35);
     }
 
@@ -3056,9 +3071,24 @@
         globe.targetZoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, globe.targetZoom * factor));
       }, { passive: false });
 
-      // Prevent iOS Safari from intercepting 2-finger pinch gestures on the OLED canvas
-      canvas.addEventListener('gesturestart', (e) => e.preventDefault());
-      canvas.addEventListener('gesturechange', (e) => e.preventDefault());
+      // Lock iOS Safari page zoom across the entire app (preserves in-canvas multi-touch globe zoom)
+      document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
+      document.addEventListener('gesturechange', (e) => e.preventDefault(), { passive: false });
+      document.addEventListener('gestureend', (e) => e.preventDefault(), { passive: false });
+      document.addEventListener('dblclick', (e) => {
+        if (!e.target.closest('input[type="text"]')) e.preventDefault();
+      }, { passive: false });
+
+      let lastDocTapTs = 0;
+      document.addEventListener('touchend', (e) => {
+        const now = performance.now();
+        const target = e.target;
+        const isInteractive = target && target.closest && target.closest('button, input, a, .loc-menu');
+        if (e.touches.length === 0 && now - lastDocTapTs < 320 && !isInteractive) {
+          e.preventDefault();
+        }
+        lastDocTapTs = now;
+      }, { passive: false });
 
       // =========================================================================
       // RESIZE & RENDER LOOP
