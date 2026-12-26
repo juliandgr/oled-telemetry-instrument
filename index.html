@@ -1,0 +1,1544 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>OLED Telemetry Instrument // Live Barometric Globe &amp; Modular Array</title>
+  <meta name="description" content="Embedded scientific instrument and retro-futurist OLED telemetry interface featuring a live Open-Meteo barometric wireframe globe with subtle continent coastlines and an organic connected metaball dot-grid." />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23000'/%3E%3Ccircle cx='8' cy='8' r='5.5' fill='none' stroke='%23A5C9D8' stroke-width='1'/%3E%3Ccircle cx='8' cy='8' r='2' fill='%23E6F0F5'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background-color: #000000;
+      color: #E6F0F5;
+      font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: 0.06em;
+      overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    .instrument-shell {
+      position: relative;
+      width: 100vw;
+      height: 100dvh;
+      background: #000000;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .viewport {
+      position: relative;
+      flex: 1 1 auto;
+      width: 100%;
+      min-height: 0;
+      background: #000000;
+    }
+
+    #oled-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      touch-action: none;
+      cursor: grab;
+    }
+
+    #oled-canvas.dragging {
+      cursor: grabbing;
+    }
+
+    #oled-canvas.mode-grid {
+      cursor: crosshair;
+    }
+
+    .hud-layer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 10;
+    }
+
+    .hud-readout {
+      position: absolute;
+      font-size: 10px;
+      line-height: 1;
+      font-weight: 400;
+      color: #E6F0F5;
+      letter-spacing: 0.06em;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .hud-tl { top: 16px; left: 16px; }
+    .hud-tr { top: 16px; right: 16px; text-align: right; }
+    .hud-bl { bottom: 12px; left: 16px; }
+    .hud-br { bottom: 12px; right: 16px; text-align: right; }
+
+    .hud-cardinal {
+      position: absolute;
+      font-size: 10px;
+      line-height: 1;
+      font-weight: 400;
+      color: #E6F0F5;
+      letter-spacing: 0.06em;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .hud-n {
+      top: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .hud-s {
+      bottom: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      flex-direction: column-reverse;
+      gap: 4px;
+    }
+
+    .hud-w {
+      top: 50%;
+      left: 16px;
+      transform: translateY(-50%);
+      flex-direction: row;
+      gap: 5px;
+    }
+
+    .hud-e {
+      top: 50%;
+      right: 16px;
+      transform: translateY(-50%);
+      flex-direction: row-reverse;
+      gap: 5px;
+    }
+
+    .tick-v {
+      width: 1px;
+      height: 4px;
+      background: rgba(230, 240, 245, 0.25);
+    }
+
+    .tick-h {
+      width: 4px;
+      height: 1px;
+      background: rgba(230, 240, 245, 0.25);
+    }
+
+    .status-bar-wrap {
+      flex: 0 0 auto;
+      padding: 0 16px 14px 16px;
+      background: #000000;
+      z-index: 20;
+    }
+
+    .status-bar {
+      appearance: none;
+      -webkit-appearance: none;
+      border: none;
+      border-radius: 0;
+      width: 100%;
+      height: 26px;
+      background: #A5C9D8;
+      color: #000000;
+      font-family: inherit;
+      font-size: 11px;
+      line-height: 26px;
+      font-weight: 500;
+      letter-spacing: 0.06em;
+      font-variant-numeric: tabular-nums;
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      padding: 0 10px;
+      cursor: pointer;
+      outline: none;
+      transition: background-color 80ms linear;
+    }
+
+    .status-bar:hover,
+    .status-bar:active,
+    .status-bar.flash {
+      background: #E6F0F5;
+    }
+
+    .status-bar:focus-visible {
+      outline: 1px solid #E6F0F5;
+      outline-offset: 2px;
+    }
+
+    .status-meta-left {
+      justify-self: start;
+      font-size: 9px;
+      color: rgba(0, 0, 0, 0.62);
+      letter-spacing: 0.06em;
+    }
+
+    .status-center {
+      justify-self: center;
+      font-size: 11px;
+      color: #000000;
+      white-space: nowrap;
+    }
+
+    .status-meta-right {
+      justify-self: end;
+      font-size: 9px;
+      color: rgba(0, 0, 0, 0.62);
+      letter-spacing: 0.06em;
+    }
+
+    @media (max-width: 420px) {
+      .status-meta-left,
+      .status-meta-right {
+        display: none;
+      }
+      .status-bar {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="instrument-shell" aria-label="Embedded Scientific Telemetry Instrument">
+    <section class="viewport">
+      <canvas id="oled-canvas" aria-label="Telemetry visualization canvas"></canvas>
+
+      <div class="hud-layer" aria-live="off">
+        <div id="hud-celsius" class="hud-readout hud-tl">-62.1°C</div>
+        <div id="hud-fahrenheit" class="hud-readout hud-tr">-79.7°F</div>
+        <div id="hud-lat" class="hud-readout hud-bl">35°59'28.9"S</div>
+        <div id="hud-lon" class="hud-readout hud-br">59°18'5.6"W</div>
+
+        <div class="hud-cardinal hud-n"><span>N</span><span class="tick-v"></span></div>
+        <div class="hud-cardinal hud-s"><span>S</span><span class="tick-v"></span></div>
+        <div class="hud-cardinal hud-w"><span>W</span><span class="tick-h"></span></div>
+        <div class="hud-cardinal hud-e"><span>E</span><span class="tick-h"></span></div>
+      </div>
+    </section>
+
+    <footer class="status-bar-wrap">
+      <button
+        id="mode-toggle-bar"
+        type="button"
+        class="status-bar"
+        aria-label="Toggle visualization mode between Topographic Wireframe Globe and Organic Connected Dot-Grid"
+      >
+        <span id="status-left" class="status-meta-left">M01:TOPO</span>
+        <span id="status-text" class="status-center">syncing wx telemetry...</span>
+        <span id="status-right" class="status-meta-right">[GRID]</span>
+      </button>
+    </footer>
+  </main>
+
+  <script src="coastlines.js"></script>
+  <script>
+    (() => {
+      'use strict';
+
+      // =========================================================================
+      // PALETTE CONSTANTS (STRICT OLED SPECIFICATION)
+      // =========================================================================
+      const COLOR_BG = '#000000';
+      const COLOR_PRIMARY = '#E6F0F5';
+      const COLOR_GRID = 'rgba(230, 240, 245, 0.25)';
+      const COLOR_COAST = 'rgba(165, 201, 216, 0.23)';
+      const COLOR_ICE = '#A5C9D8';
+      const COLOR_SLATE = '#415A66';
+      const COLOR_ORANGE = '#D94E1F';
+      const MONO_FONT = "'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace";
+
+      // =========================================================================
+      // DOM REFERENCES
+      // =========================================================================
+      const canvas = document.getElementById('oled-canvas');
+      const ctx = canvas.getContext('2d', { alpha: false });
+      const hudCelsius = document.getElementById('hud-celsius');
+      const hudFahrenheit = document.getElementById('hud-fahrenheit');
+      const hudLat = document.getElementById('hud-lat');
+      const hudLon = document.getElementById('hud-lon');
+      const statusBar = document.getElementById('mode-toggle-bar');
+      const statusLeft = document.getElementById('status-left');
+      const statusText = document.getElementById('status-text');
+      const statusRight = document.getElementById('status-right');
+
+      // =========================================================================
+      // INSTRUMENT STATE
+      // =========================================================================
+      let activeMode = 'globe'; // 'globe' | 'grid'
+      let width = 0;
+      let height = 0;
+      let dpr = 1;
+      let timeSec = 0;
+      let lastTs = performance.now();
+
+      // Exact initial geographic coordinates: 35°59'28.9"S, 59°18'5.6"W
+      const INIT_LAT_DEG = -(35 + 59 / 60 + 28.9 / 3600);
+      const INIT_LON_DEG = -(59 + 18 / 60 + 5.6 / 3600);
+      const DEG2RAD = Math.PI / 180;
+      const RAD2DEG = 180 / Math.PI;
+
+      // =========================================================================
+      // 3x3 ROTATION MATRIX MATH (ZERO GIMBAL LOCK)
+      // =========================================================================
+      function mat3Mul(a, b) {
+        return [
+          a[0] * b[0] + a[1] * b[3] + a[2] * b[6],
+          a[0] * b[1] + a[1] * b[4] + a[2] * b[7],
+          a[0] * b[2] + a[1] * b[5] + a[2] * b[8],
+          a[3] * b[0] + a[4] * b[3] + a[5] * b[6],
+          a[3] * b[1] + a[4] * b[4] + a[5] * b[7],
+          a[3] * b[2] + a[4] * b[5] + a[5] * b[8],
+          a[6] * b[0] + a[7] * b[3] + a[8] * b[6],
+          a[6] * b[1] + a[7] * b[4] + a[8] * b[7],
+          a[6] * b[2] + a[7] * b[5] + a[8] * b[8],
+        ];
+      }
+
+      function mat3RotX(rad) {
+        const c = Math.cos(rad);
+        const s = Math.sin(rad);
+        return [1, 0, 0, 0, c, -s, 0, s, c];
+      }
+
+      function mat3RotY(rad) {
+        const c = Math.cos(rad);
+        const s = Math.sin(rad);
+        return [c, 0, s, 0, 1, 0, -s, 0, c];
+      }
+
+      function mat3Orthonormalize(m) {
+        let r0x = m[0], r0y = m[1], r0z = m[2];
+        const l0 = Math.hypot(r0x, r0y, r0z) || 1;
+        r0x /= l0; r0y /= l0; r0z /= l0;
+
+        let r1x = m[3], r1y = m[4], r1z = m[5];
+        const d01 = r0x * r1x + r0y * r1y + r0z * r1z;
+        r1x -= d01 * r0x; r1y -= d01 * r0y; r1z -= d01 * r0z;
+        const l1 = Math.hypot(r1x, r1y, r1z) || 1;
+        r1x /= l1; r1y /= l1; r1z /= l1;
+
+        m[0] = r0x; m[1] = r0y; m[2] = r0z;
+        m[3] = r1x; m[4] = r1y; m[5] = r1z;
+        m[6] = r0y * r1z - r0z * r1y;
+        m[7] = r0z * r1x - r0x * r1z;
+        m[8] = r0x * r1y - r0y * r1x;
+      }
+
+      function latLonToVec3(latRad, lonRad) {
+        const cl = Math.cos(latRad);
+        return [cl * Math.sin(lonRad), Math.sin(latRad), cl * Math.cos(lonRad)];
+      }
+
+      function createInitialRotation() {
+        return mat3Mul(mat3RotX(INIT_LAT_DEG * DEG2RAD), mat3RotY(-INIT_LON_DEG * DEG2RAD));
+      }
+
+      // =========================================================================
+      // LIVE OPEN-METEO GLOBAL BAROMETRIC & THERMAL DATA ENGINE
+      // =========================================================================
+      const WX_LATS = [-72, -54, -36, -18, 0, 18, 36, 54, 72];
+      const WX_LONS = Array.from({ length: 18 }, (_, i) => -170 + i * 20);
+      const WX_REFRESH_MS = 15 * 60 * 1000; // 15 minutes
+
+      const weather = {
+        live: false,
+        syncing: true,
+        updatedUtc: '',
+        pressureGrid: null, // 11 x 18 (includes synthetic polar caps at -90 & +90)
+        tempGrid: null,     // 11 x 18
+        exactPoint: null,   // { lat, lon, tempC, pressure } from debounced 1-point fetch
+        pointTimer: null,
+        pointAbort: null,
+      };
+
+      // Fallback synoptic model (used only during initial 300ms load or if offline)
+      const fallbackSeeds = [
+        { type: 'H', lat: -18, lon: -78, amp: 14, sig: 0.48 },
+        { type: 'L', lat: -48, lon: -36, amp: -22, sig: 0.45 },
+        { type: 'H', lat: 24, lon: -24, amp: 15, sig: 0.48 },
+        { type: 'L', lat: 30, lon: 68, amp: -16, sig: 0.47 },
+        { type: 'H', lat: -14, lon: 132, amp: 16, sig: 0.50 },
+        { type: 'L', lat: 46, lon: -136, amp: -19, sig: 0.46 },
+        { type: 'H', lat: -56, lon: 74, amp: 12, sig: 0.44 },
+      ].map((s) => {
+        const v = latLonToVec3(s.lat * DEG2RAD, s.lon * DEG2RAD);
+        return { ...s, x: v[0], y: v[1], z: v[2] };
+      });
+
+      function sampleFallbackPressure(x, y, z) {
+        let p = 1013.2;
+        for (let i = 0; i < fallbackSeeds.length; i++) {
+          const c = fallbackSeeds[i];
+          const dx = x - c.x, dy = y - c.y, dz = z - c.z;
+          p += c.amp * Math.exp(-(dx * dx + dy * dy + dz * dz) / (2 * c.sig * c.sig));
+        }
+        p += 2.6 * Math.sin(3.1 * x + 1.9 * y) * Math.cos(2.3 * z - 1.2 * x);
+        p += 1.8 * Math.cos(2.7 * y - 2.8 * z + 0.8 * x);
+        return p;
+      }
+
+      // Smooth Catmull-Rom 1D cubic interpolation
+      function catmullRom(p0, p1, p2, p3, t) {
+        const t2 = t * t;
+        const t3 = t2 * t;
+        return 0.5 * (
+          2 * p1 +
+          (-p0 + p2) * t +
+          (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 +
+          (-p0 + 3 * p1 - 3 * p2 + p3) * t3
+        );
+      }
+
+      // Bicubic spherical sampling of our 11x18 ([-90..+90] x [-170..+170]) real Open-Meteo grid
+      function sampleGridBicubic(grid2d, latDeg, lonDeg) {
+        const nRows = 11; // -90, -72, -54, -36, -18, 0, 18, 36, 54, 72, +90 (step 18°)
+        const nCols = 18; // -170, -150, ..., +170 (step 20°, wraps around 360°)
+
+        const rf = Math.max(0, Math.min(nRows - 1.0001, (latDeg + 90) / 18));
+        const r1 = Math.floor(rf);
+        const ty = rf - r1;
+
+        let lonWrap = ((lonDeg + 170) % 360 + 360) % 360;
+        const cf = lonWrap / 20;
+        const c1 = Math.floor(cf) % nCols;
+        const tx = cf - Math.floor(cf);
+
+        const rowVals = [0, 0, 0, 0];
+        for (let dr = -1; dr <= 2; dr++) {
+          const rIdx = Math.max(0, Math.min(nRows - 1, r1 + dr));
+          const row = grid2d[rIdx];
+          const v0 = row[(c1 - 1 + nCols) % nCols];
+          const v1 = row[c1];
+          const v2 = row[(c1 + 1) % nCols];
+          const v3 = row[(c1 + 2) % nCols];
+          rowVals[dr + 1] = catmullRom(v0, v1, v2, v3, tx);
+        }
+        return catmullRom(rowVals[0], rowVals[1], rowVals[2], rowVals[3], ty);
+      }
+
+      function sampleLivePressureAtLatLon(latDeg, lonDeg) {
+        if (weather.pressureGrid) {
+          return sampleGridBicubic(weather.pressureGrid, latDeg, lonDeg);
+        }
+        const v = latLonToVec3(latDeg * DEG2RAD, lonDeg * DEG2RAD);
+        return sampleFallbackPressure(v[0], v[1], v[2]);
+      }
+
+      function sampleLiveTempAtLatLon(latDeg, lonDeg) {
+        if (weather.tempGrid) {
+          return sampleGridBicubic(weather.tempGrid, latDeg, lonDeg);
+        }
+        return -62.1;
+      }
+
+      function buildPolarPaddedGrid(raw9x18) {
+        const nCols = WX_LONS.length;
+        const southAvg = raw9x18[0].reduce((a, b) => a + b, 0) / nCols;
+        const northAvg = raw9x18[raw9x18.length - 1].reduce((a, b) => a + b, 0) / nCols;
+        const padded = [new Array(nCols).fill(southAvg)];
+        for (let r = 0; r < raw9x18.length; r++) padded.push(raw9x18[r]);
+        padded.push(new Array(nCols).fill(northAvg));
+        return padded;
+      }
+
+      async function fetchGlobalWeather() {
+        weather.syncing = true;
+        updateStatusBarText();
+
+        const coords = [];
+        for (let r = 0; r < WX_LATS.length; r++) {
+          for (let c = 0; c < WX_LONS.length; c++) {
+            coords.push([WX_LATS[r], WX_LONS[c]]);
+          }
+        }
+        const half = Math.floor(coords.length / 2);
+        const batches = [coords.slice(0, half), coords.slice(half)];
+
+        try {
+          const results = await Promise.all(
+            batches.map(async (batch) => {
+              const lats = batch.map((p) => p[0]).join(',');
+              const lons = batch.map((p) => p[1]).join(',');
+              const url = `https://api.open-meteo.com/v1/forecast?latitude=${lats}&longitude=${lons}&current=pressure_msl,temperature_2m&timezone=GMT`;
+              const res = await fetch(url);
+              if (!res.ok) throw new Error(`HTTP ${res.status}`);
+              return res.json();
+            })
+          );
+
+          const merged = [...results[0], ...results[1]];
+          if (merged.length !== coords.length) {
+            throw new Error('Incomplete global grid');
+          }
+
+          const rawP = [];
+          const rawT = [];
+          let k = 0;
+          for (let r = 0; r < WX_LATS.length; r++) {
+            const pRow = [];
+            const tRow = [];
+            for (let c = 0; c < WX_LONS.length; c++) {
+              const cur = merged[k++]?.current || {};
+              pRow.push(typeof cur.pressure_msl === 'number' ? cur.pressure_msl : 1013.2);
+              tRow.push(typeof cur.temperature_2m === 'number' ? cur.temperature_2m : 0);
+            }
+            rawP.push(pRow);
+            rawT.push(tRow);
+          }
+
+          weather.pressureGrid = buildPolarPaddedGrid(rawP);
+          weather.tempGrid = buildPolarPaddedGrid(rawT);
+          weather.live = true;
+          weather.syncing = false;
+
+          const ts = merged[0]?.current?.time || '';
+          weather.updatedUtc = ts.includes('T') ? ts.split('T')[1].slice(0, 5) + 'z' : 'live';
+
+          // Rebuild spherical isobars & synoptic H/L centers from real-time global pressure
+          buildSphericalIsobars();
+          updateTelemetryHUD();
+          scheduleExactPointFetch();
+        } catch (err) {
+          weather.syncing = false;
+          updateStatusBarText();
+        }
+      }
+
+      function scheduleExactPointFetch() {
+        if (!weather.live) return;
+        if (weather.pointTimer) clearTimeout(weather.pointTimer);
+        weather.pointTimer = setTimeout(async () => {
+          const { latDeg, lonDeg } = getCenterLatLon();
+          if (weather.pointAbort) weather.pointAbort.abort();
+          weather.pointAbort = new AbortController();
+          try {
+            const url = `https://api.open-meteo.com/v1/forecast?latitude=${latDeg.toFixed(3)}&longitude=${lonDeg.toFixed(3)}&current=pressure_msl,temperature_2m&timezone=GMT`;
+            const res = await fetch(url, { signal: weather.pointAbort.signal });
+            if (!res.ok) return;
+            const data = await res.json();
+            const cur = data?.current;
+            if (cur && typeof cur.temperature_2m === 'number' && typeof cur.pressure_msl === 'number') {
+              weather.exactPoint = {
+                lat: latDeg,
+                lon: lonDeg,
+                tempC: cur.temperature_2m,
+                pressure: cur.pressure_msl,
+              };
+              updateTelemetryHUD();
+            }
+          } catch (_) {
+            // Ignore aborted or transient point requests
+          }
+        }, 450);
+      }
+
+      // =========================================================================
+      // MODE 1: TOPOGRAPHIC WIREFRAME GLOBE + CONTINENTS + REAL-TIME ISOBARS
+      // =========================================================================
+      const globe = {
+        rot: createInitialRotation(),
+        velX: 0,
+        velY: 0,
+        dragging: false,
+        lastX: 0,
+        lastY: 0,
+        meridians: [],
+        parallels: [],
+        coastlines: [],
+        contours: [],
+        markers: [],
+      };
+
+      function buildGraticule() {
+        const meridians = [];
+        const parallels = [];
+        const merCount = 18;
+        const merSteps = 64;
+        for (let m = 0; m < merCount; m++) {
+          const lon = (m / merCount) * Math.PI * 2 - Math.PI;
+          const pts = [];
+          for (let s = 0; s <= merSteps; s++) {
+            pts.push(latLonToVec3((-82 + (s / merSteps) * 164) * DEG2RAD, lon));
+          }
+          meridians.push(pts);
+        }
+
+        const parLats = [-60, -40, -20, 0, 20, 40, 60];
+        const parSteps = 96;
+        for (let p = 0; p < parLats.length; p++) {
+          const lat = parLats[p] * DEG2RAD;
+          const pts = [];
+          for (let s = 0; s <= parSteps; s++) {
+            pts.push(latLonToVec3(lat, (s / parSteps) * Math.PI * 2 - Math.PI));
+          }
+          parallels.push(pts);
+        }
+        globe.meridians = meridians;
+        globe.parallels = parallels;
+      }
+
+      // Convert Natural Earth 110m coastlines into unit-sphere polylines with smooth subdivision
+      function buildCoastlines() {
+        const raw = window.WORLD_COASTLINES || [];
+        const out = [];
+        for (let i = 0; i < raw.length; i++) {
+          const flat = raw[i];
+          if (flat.length < 4) continue;
+          const pts = [];
+          for (let j = 0; j < flat.length; j += 2) {
+            const lon = flat[j];
+            const lat = flat[j + 1];
+            if (j > 0) {
+              const pLon = flat[j - 2];
+              const pLat = flat[j - 1];
+              const dLon = lon - pLon;
+              const dLat = lat - pLat;
+              // Skip antimeridian wrap jumps
+              if (Math.abs(dLon) > 90) {
+                if (pts.length >= 2) out.push(pts.slice());
+                pts.length = 0;
+              } else {
+                const segDeg = Math.hypot(dLon, dLat);
+                if (segDeg > 4.5) {
+                  const steps = Math.ceil(segDeg / 4.0);
+                  for (let s = 1; s < steps; s++) {
+                    const t = s / steps;
+                    pts.push(latLonToVec3((pLat + dLat * t) * DEG2RAD, (pLon + dLon * t) * DEG2RAD));
+                  }
+                }
+              }
+            }
+            pts.push(latLonToVec3(lat * DEG2RAD, lon * DEG2RAD));
+          }
+          if (pts.length >= 2) out.push(pts);
+        }
+        globe.coastlines = out;
+      }
+
+      function smoothSphericalPolyline(pts, closed) {
+        const n = closed ? pts.length - 1 : pts.length;
+        if (n < 3) return pts;
+        const out = [];
+        for (let i = 0; i < n; i++) {
+          const prev = pts[(i - 1 + n) % n];
+          const curr = pts[i];
+          const next = pts[(i + 1) % n];
+          if (!closed && (i === 0 || i === n - 1)) {
+            out.push(curr);
+            continue;
+          }
+          let x = 0.2 * prev[0] + 0.6 * curr[0] + 0.2 * next[0];
+          let y = 0.2 * prev[1] + 0.6 * curr[1] + 0.2 * next[1];
+          let z = 0.2 * prev[2] + 0.6 * curr[2] + 0.2 * next[2];
+          const len = Math.hypot(x, y, z) || 1;
+          out.push([x / len, y / len, z / len]);
+        }
+        if (closed) out.push(out[0]);
+        return out;
+      }
+
+      // Automatic detection of real synoptic High (H) and Low (L) pressure centers
+      function detectSynopticExtrema(vals, posX, posY, posZ, nLat, nLon, latMin, latMax) {
+        const candidates = [];
+        for (let i = 4; i <= nLat - 4; i++) {
+          const latDeg = (latMin + (i / nLat) * (latMax - latMin)) * RAD2DEG;
+          if (Math.abs(latDeg) > 74) continue;
+          for (let j = 0; j < nLon; j++) {
+            const idx = i * nLon + j;
+            const v = vals[idx];
+            let isMax = true;
+            let isMin = true;
+
+            for (let di = -2; di <= 2 && (isMax || isMin); di++) {
+              for (let dj = -2; dj <= 2; dj++) {
+                if (di === 0 && dj === 0) continue;
+                const nj = (j + dj + nLon) % nLon;
+                const nv = vals[(i + di) * nLon + nj];
+                if (nv >= v) isMax = false;
+                if (nv <= v) isMin = false;
+              }
+            }
+
+            if (isMax && v >= 1016.5) {
+              candidates.push({
+                type: 'H',
+                val: v,
+                score: v - 1013.2,
+                x: posX[idx],
+                y: posY[idx],
+                z: posZ[idx],
+              });
+            } else if (isMin && v <= 1007.5) {
+              candidates.push({
+                type: 'L',
+                val: v,
+                score: 1013.2 - v,
+                x: posX[idx],
+                y: posY[idx],
+                z: posZ[idx],
+              });
+            }
+          }
+        }
+
+        // Sort strongest pressure anomalies first and enforce minimum ~26 deg angular separation
+        candidates.sort((a, b) => b.score - a.score);
+        const minDot = Math.cos(26 * DEG2RAD);
+        const selected = [];
+        for (let i = 0; i < candidates.length && selected.length < 10; i++) {
+          const c = candidates[i];
+          let tooClose = false;
+          for (let k = 0; k < selected.length; k++) {
+            const s = selected[k];
+            const dot = c.x * s.x + c.y * s.y + c.z * s.z;
+            if (dot > minDot) {
+              tooClose = true;
+              break;
+            }
+          }
+          if (!tooClose) selected.push(c);
+        }
+        return selected;
+      }
+
+      function buildSphericalIsobars() {
+        const nLat = 68;
+        const nLon = 136;
+        const latMin = -86 * DEG2RAD;
+        const latMax = 86 * DEG2RAD;
+
+        const vals = new Float32Array((nLat + 1) * nLon);
+        const posX = new Float32Array((nLat + 1) * nLon);
+        const posY = new Float32Array((nLat + 1) * nLon);
+        const posZ = new Float32Array((nLat + 1) * nLon);
+
+        let minP = Infinity;
+        let maxP = -Infinity;
+
+        for (let i = 0; i <= nLat; i++) {
+          const lat = latMin + (i / nLat) * (latMax - latMin);
+          const latDeg = lat * RAD2DEG;
+          const cl = Math.cos(lat);
+          const sl = Math.sin(lat);
+          for (let j = 0; j < nLon; j++) {
+            const lon = (j / nLon) * Math.PI * 2 - Math.PI;
+            const lonDeg = lon * RAD2DEG;
+            const x = cl * Math.sin(lon);
+            const y = sl;
+            const z = cl * Math.cos(lon);
+            const idx = i * nLon + j;
+            posX[idx] = x;
+            posY[idx] = y;
+            posZ[idx] = z;
+            const p = sampleLivePressureAtLatLon(latDeg, lonDeg);
+            vals[idx] = p;
+            if (p < minP) minP = p;
+            if (p > maxP) maxP = p;
+          }
+        }
+
+        // Standard meteorological 4 hPa isobar intervals spanning observed global range
+        const levels = [];
+        const startIso = Math.ceil(minP / 4) * 4;
+        const endIso = Math.floor(maxP / 4) * 4;
+        for (let iso = startIso; iso <= endIso; iso += 4) {
+          levels.push(iso);
+        }
+
+        const MS_TABLE = [
+          [], [[3, 0]], [[0, 1]], [[3, 1]], [[1, 2]], [[3, 2], [0, 1]], [[0, 2]], [[3, 2]],
+          [[2, 3]], [[0, 2]], [[0, 3], [1, 2]], [[1, 2]], [[1, 3]], [[0, 1]], [[0, 3]], [],
+        ];
+
+        const allPolylines = [];
+
+        function edgeKey(i, j, edge) {
+          const jn = (j + 1) % nLon;
+          if (edge === 0) return `H:${i}:${j}`;
+          if (edge === 2) return `H:${i + 1}:${j}`;
+          if (edge === 3) return `V:${i}:${j}`;
+          return `V:${i}:${jn}`;
+        }
+
+        function edgePoint(i, j, edge, iso) {
+          const jn = (j + 1) % nLon;
+          let a, b;
+          if (edge === 0) { a = i * nLon + j; b = i * nLon + jn; }
+          else if (edge === 1) { a = i * nLon + jn; b = (i + 1) * nLon + jn; }
+          else if (edge === 2) { a = (i + 1) * nLon + j; b = (i + 1) * nLon + jn; }
+          else { a = i * nLon + j; b = (i + 1) * nLon + j; }
+          const va = vals[a], vb = vals[b];
+          const denom = vb - va;
+          const t = Math.abs(denom) < 1e-6 ? 0.5 : Math.max(0, Math.min(1, (iso - va) / denom));
+          let x = posX[a] + t * (posX[b] - posX[a]);
+          let y = posY[a] + t * (posY[b] - posY[a]);
+          let z = posZ[a] + t * (posZ[b] - posZ[a]);
+          const len = Math.hypot(x, y, z) || 1;
+          return [x / len, y / len, z / len];
+        }
+
+        for (let l = 0; l < levels.length; l++) {
+          const iso = levels[l];
+          const isMajor = (iso - 1000) % 12 === 0;
+          const adj = new Map();
+          const pts = new Map();
+
+          for (let i = 0; i < nLat; i++) {
+            for (let j = 0; j < nLon; j++) {
+              const jn = (j + 1) % nLon;
+              let mask = 0;
+              if (vals[i * nLon + j] >= iso) mask |= 1;
+              if (vals[i * nLon + jn] >= iso) mask |= 2;
+              if (vals[(i + 1) * nLon + jn] >= iso) mask |= 4;
+              if (vals[(i + 1) * nLon + j] >= iso) mask |= 8;
+
+              const segs = MS_TABLE[mask];
+              if (!segs.length) continue;
+
+              for (let s = 0; s < segs.length; s++) {
+                const kA = edgeKey(i, j, segs[s][0]);
+                const kB = edgeKey(i, j, segs[s][1]);
+                if (!pts.has(kA)) pts.set(kA, edgePoint(i, j, segs[s][0], iso));
+                if (!pts.has(kB)) pts.set(kB, edgePoint(i, j, segs[s][1], iso));
+                if (!adj.has(kA)) adj.set(kA, []);
+                if (!adj.has(kB)) adj.set(kB, []);
+                adj.get(kA).push(kB);
+                adj.get(kB).push(kA);
+              }
+            }
+          }
+
+          const visitedEdge = new Set();
+          const pairId = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+
+          for (const [startKey, neighbors] of adj.entries()) {
+            for (let n = 0; n < neighbors.length; n++) {
+              const nextKey = neighbors[n];
+              const pid = pairId(startKey, nextKey);
+              if (visitedEdge.has(pid)) continue;
+
+              const chain = [startKey, nextKey];
+              visitedEdge.add(pid);
+
+              let curr = nextKey;
+              while (true) {
+                const nb = adj.get(curr) || [];
+                let found = null;
+                for (let k = 0; k < nb.length; k++) {
+                  const id = pairId(curr, nb[k]);
+                  if (!visitedEdge.has(id)) { visitedEdge.add(id); found = nb[k]; break; }
+                }
+                if (!found) break;
+                chain.push(found);
+                curr = found;
+                if (curr === startKey) break;
+              }
+
+              if (chain[chain.length - 1] !== startKey) {
+                curr = startKey;
+                while (true) {
+                  const nb = adj.get(curr) || [];
+                  let found = null;
+                  for (let k = 0; k < nb.length; k++) {
+                    const id = pairId(curr, nb[k]);
+                    if (!visitedEdge.has(id)) { visitedEdge.add(id); found = nb[k]; break; }
+                  }
+                  if (!found) break;
+                  chain.unshift(found);
+                  curr = found;
+                }
+              }
+
+              if (chain.length < 4) continue;
+              const isClosed = chain[0] === chain[chain.length - 1];
+              const poly = smoothSphericalPolyline(chain.map((k) => pts.get(k)), isClosed);
+              allPolylines.push({ points: poly, closed: isClosed, major: isMajor });
+            }
+          }
+        }
+
+        globe.contours = allPolylines;
+        globe.markers = detectSynopticExtrema(vals, posX, posY, posZ, nLat, nLon, latMin, latMax);
+      }
+
+      function getCenterLatLon() {
+        const vx = globe.rot[6];
+        const vy = globe.rot[7];
+        const vz = globe.rot[8];
+        return {
+          latDeg: Math.asin(Math.max(-1, Math.min(1, vy))) * RAD2DEG,
+          lonDeg: Math.atan2(vx, vz) * RAD2DEG,
+        };
+      }
+
+      function formatDMS(degVal, posChar, negChar) {
+        const hemi = degVal >= 0 ? posChar : negChar;
+        const abs = Math.abs(degVal);
+        let d = Math.floor(abs);
+        const minFloat = (abs - d) * 60;
+        let m = Math.floor(minFloat);
+        let s = (minFloat - m) * 60;
+        if (s >= 59.95) {
+          s = 0;
+          m += 1;
+          if (m >= 60) { m = 0; d += 1; }
+        }
+        return `${d}°${String(m).padStart(2, '0')}'${s.toFixed(1)}"${hemi}`;
+      }
+
+      function updateStatusBarText() {
+        if (activeMode === 'grid') {
+          statusLeft.textContent = 'M02:GRID';
+          statusText.textContent = 'nfc module connected';
+          statusRight.textContent = '[TOPO]';
+          return;
+        }
+        statusLeft.textContent = 'M01:TOPO';
+        statusRight.textContent = '[GRID]';
+        if (weather.live) {
+          const { latDeg, lonDeg } = getCenterLatLon();
+          const useExact = weather.exactPoint &&
+            Math.hypot(weather.exactPoint.lat - latDeg, weather.exactPoint.lon - lonDeg) < 0.8;
+          const p = useExact ? weather.exactPoint.pressure : sampleLivePressureAtLatLon(latDeg, lonDeg);
+          statusText.textContent = `wx live · ${p.toFixed(1)} hPa · ${weather.updatedUtc}`;
+        } else if (weather.syncing) {
+          statusText.textContent = 'syncing wx telemetry...';
+        } else {
+          statusText.textContent = 'nfc module connected';
+        }
+      }
+
+      function updateTelemetryHUD() {
+        const { latDeg, lonDeg } = getCenterLatLon();
+        hudLat.textContent = formatDMS(latDeg, 'N', 'S');
+        hudLon.textContent = formatDMS(lonDeg, 'E', 'W');
+
+        if (weather.live) {
+          const useExact = weather.exactPoint &&
+            Math.hypot(weather.exactPoint.lat - latDeg, weather.exactPoint.lon - lonDeg) < 0.8;
+          const tempC = useExact ? weather.exactPoint.tempC : sampleLiveTempAtLatLon(latDeg, lonDeg);
+          const tempF = (tempC * 9) / 5 + 32;
+          hudCelsius.textContent = `${tempC.toFixed(1)}°C`;
+          hudFahrenheit.textContent = `${tempF.toFixed(1)}°F`;
+        } else {
+          hudCelsius.textContent = '-62.1°C';
+          hudFahrenheit.textContent = '-79.7°F';
+        }
+        updateStatusBarText();
+      }
+
+      function drawFrontHemispherePolyline(pts, cx, cy, R, m) {
+        let drawing = false;
+        let prevX = 0, prevY = 0, prevZ = -1;
+
+        for (let i = 0; i < pts.length; i++) {
+          const p = pts[i];
+          const rx = m[0] * p[0] + m[1] * p[1] + m[2] * p[2];
+          const ry = m[3] * p[0] + m[4] * p[1] + m[5] * p[2];
+          const rz = m[6] * p[0] + m[7] * p[1] + m[8] * p[2];
+
+          if (i > 0) {
+            if (prevZ >= 0 && rz >= 0) {
+              if (!drawing) {
+                ctx.moveTo(cx + prevX * R, cy - prevY * R);
+                drawing = true;
+              }
+              ctx.lineTo(cx + rx * R, cy - ry * R);
+            } else if (prevZ >= 0 && rz < 0) {
+              const t = prevZ / (prevZ - rz);
+              let hx = prevX + t * (rx - prevX);
+              let hy = prevY + t * (ry - prevY);
+              const hl = Math.hypot(hx, hy) || 1;
+              if (!drawing) ctx.moveTo(cx + prevX * R, cy - prevY * R);
+              ctx.lineTo(cx + (hx / hl) * R, cy - (hy / hl) * R);
+              drawing = false;
+            } else if (prevZ < 0 && rz >= 0) {
+              const t = -prevZ / (rz - prevZ);
+              let hx = prevX + t * (rx - prevX);
+              let hy = prevY + t * (ry - prevY);
+              const hl = Math.hypot(hx, hy) || 1;
+              ctx.moveTo(cx + (hx / hl) * R, cy - (hy / hl) * R);
+              ctx.lineTo(cx + rx * R, cy - ry * R);
+              drawing = true;
+            } else {
+              drawing = false;
+            }
+          }
+          prevX = rx; prevY = ry; prevZ = rz;
+        }
+      }
+
+      function renderGlobe(dt) {
+        if (!globe.dragging) {
+          if (Math.abs(globe.velX) > 1e-5 || Math.abs(globe.velY) > 1e-5) {
+            const stepM = mat3Mul(mat3RotX(globe.velY), mat3RotY(globe.velX));
+            globe.rot = mat3Mul(stepM, globe.rot);
+            mat3Orthonormalize(globe.rot);
+            const decay = Math.pow(0.93, dt * 60);
+            globe.velX *= decay;
+            globe.velY *= decay;
+            updateTelemetryHUD();
+            if (Math.abs(globe.velX) <= 3e-4 && Math.abs(globe.velY) <= 3e-4) {
+              scheduleExactPointFetch();
+            }
+          }
+        }
+
+        const cx = width * 0.5;
+        const cy = height * 0.5;
+        const minDim = Math.min(width, height);
+        const R = Math.max(76, minDim * 0.375);
+        const m = globe.rot;
+
+        // 1. Spherical dotted graticule (stroke-dasharray: 1 4)
+        ctx.save();
+        ctx.beginPath();
+        for (let i = 0; i < globe.meridians.length; i++) {
+          drawFrontHemispherePolyline(globe.meridians[i], cx, cy, R, m);
+        }
+        for (let i = 0; i < globe.parallels.length; i++) {
+          drawFrontHemispherePolyline(globe.parallels[i], cx, cy, R, m);
+        }
+        ctx.setLineDash([1, 4]);
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = COLOR_GRID;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(cx, cy, R, 0, Math.PI * 2);
+        ctx.setLineDash([1, 4]);
+        ctx.strokeStyle = 'rgba(230, 240, 245, 0.32)';
+        ctx.stroke();
+        ctx.restore();
+
+        // Clip coastlines & isobars cleanly to sphere disk
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(cx, cy, R + 0.5, 0, Math.PI * 2);
+        ctx.clip();
+
+        // 2. Whisper-subtle continent coastlines on the 3D geoid
+        if (globe.coastlines.length) {
+          ctx.beginPath();
+          for (let i = 0; i < globe.coastlines.length; i++) {
+            drawFrontHemispherePolyline(globe.coastlines[i], cx, cy, R, m);
+          }
+          ctx.setLineDash([]);
+          ctx.lineWidth = 0.85;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.strokeStyle = COLOR_COAST;
+          ctx.stroke();
+        }
+
+        // 3. Continuous real-time pressure isobars (4 hPa intervals, 1px smooth vector lines, no fill)
+        const Rb = R * (1 + Math.sin(timeSec * 0.85) * 0.0018);
+        ctx.setLineDash([]);
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
+        // Minor 4 hPa isobars
+        ctx.beginPath();
+        for (let i = 0; i < globe.contours.length; i++) {
+          if (!globe.contours[i].major) {
+            drawFrontHemispherePolyline(globe.contours[i].points, cx, cy, Rb, m);
+          }
+        }
+        ctx.lineWidth = 0.9;
+        ctx.strokeStyle = 'rgba(230, 240, 245, 0.78)';
+        ctx.stroke();
+
+        // Major 12 hPa reference isobars (988, 1000, 1012, 1024, 1036 hPa)
+        ctx.beginPath();
+        for (let i = 0; i < globe.contours.length; i++) {
+          if (globe.contours[i].major) {
+            drawFrontHemispherePolyline(globe.contours[i].points, cx, cy, Rb, m);
+          }
+        }
+        ctx.lineWidth = 1.1;
+        ctx.strokeStyle = 'rgba(230, 240, 245, 0.95)';
+        ctx.stroke();
+
+        // Subtle limb attenuation vignette mask
+        const limbGrad = ctx.createRadialGradient(cx, cy, R * 0.78, cx, cy, R + 1);
+        limbGrad.addColorStop(0, 'rgba(0, 0, 0, 0)');
+        limbGrad.addColorStop(1, 'rgba(0, 0, 0, 0.54)');
+        ctx.fillStyle = limbGrad;
+        ctx.beginPath();
+        ctx.arc(cx, cy, R + 1, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        // 4. Floating H and L synoptic pressure markers inside the globe
+        ctx.save();
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        for (let i = 0; i < globe.markers.length; i++) {
+          const mk = globe.markers[i];
+          const rx = m[0] * mk.x + m[1] * mk.y + m[2] * mk.z;
+          const ry = m[3] * mk.x + m[4] * mk.y + m[5] * mk.z;
+          const rz = m[6] * mk.x + m[7] * mk.y + m[8] * mk.z;
+
+          if (rz <= 0.16) continue;
+          const alpha = Math.min(1, (rz - 0.16) / 0.24);
+          const sx = cx + rx * R;
+          const sy = cy - ry * R;
+
+          // Pure black OLED knockout so glyph stays razor-legible over isobars & coastlines
+          ctx.fillStyle = COLOR_BG;
+          ctx.beginPath();
+          ctx.arc(sx, sy, 8.5, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.font = `500 10px ${MONO_FONT}`;
+          ctx.fillStyle = `rgba(230, 240, 245, ${alpha.toFixed(3)})`;
+          ctx.fillText(mk.type, sx, sy);
+
+          // Microscopic barometric value beneath H/L when live weather is active
+          if (weather.live && typeof mk.val === 'number') {
+            ctx.font = `400 8px ${MONO_FONT}`;
+            ctx.fillStyle = `rgba(165, 201, 216, ${(alpha * 0.78).toFixed(3)})`;
+            ctx.fillText(String(Math.round(mk.val)), sx, sy + 11.5);
+          }
+        }
+        ctx.restore();
+      }
+
+      // =========================================================================
+      // MODE 2: ORGANIC CONNECTED DOT-GRID (METABALLS)
+      // =========================================================================
+      const GRID_N = 8;
+
+      const INITIAL_TOPOLOGY = [
+        [0, 1, 1, 0, 0, 2, 2, 0],
+        [1, 1, 0, 2, 0, 0, 2, 1],
+        [0, 1, 0, 0, 1, 1, 2, 0],
+        [2, 0, 1, 1, 1, 0, 0, 1],
+        [2, 2, 0, 1, 0, 2, 2, 0],
+        [0, 2, 2, 0, 1, 2, 0, 2],
+        [1, 0, 2, 0, 1, 1, 0, 0],
+        [0, 0, 0, 1, 1, 0, 2, 2],
+      ];
+
+      const grid = {
+        cells: [],
+        hEdges: [],
+        vEdges: [],
+        pointerX: -9999,
+        pointerY: -9999,
+        pointerActive: false,
+        ripples: [],
+        metrics: { startX: 0, startY: 0, pitch: 32, baseR: 10 },
+      };
+
+      function initDotGrid() {
+        grid.cells = [];
+        for (let r = 0; r < GRID_N; r++) {
+          const row = [];
+          for (let c = 0; c < GRID_N; c++) {
+            const group = INITIAL_TOPOLOGY[r][c];
+            row.push({
+              group,
+              scale: group > 0 ? 1 : 0,
+              phase: r * 0.55 + c * 0.72 + ((r * 7 + c * 13) % 5) * 0.25,
+              dx: 0,
+              dy: 0,
+            });
+          }
+          grid.cells.push(row);
+        }
+
+        grid.hEdges = Array.from({ length: GRID_N }, (_, r) =>
+          Array.from({ length: GRID_N - 1 }, (_, c) => {
+            const g1 = grid.cells[r][c].group, g2 = grid.cells[r][c + 1].group;
+            return g1 > 0 && g1 === g2 ? 1 : 0;
+          })
+        );
+
+        grid.vEdges = Array.from({ length: GRID_N - 1 }, (_, r) =>
+          Array.from({ length: GRID_N }, (_, c) => {
+            const g1 = grid.cells[r][c].group, g2 = grid.cells[r + 1][c].group;
+            return g1 > 0 && g1 === g2 ? 1 : 0;
+          })
+        );
+      }
+
+      function computeGridMetrics() {
+        const minDim = Math.min(width, height);
+        const span = Math.max(168, Math.min(minDim * 0.72, 340));
+        const pitch = span / (GRID_N - 1);
+        grid.metrics = {
+          startX: width * 0.5 - span * 0.5,
+          startY: height * 0.5 - span * 0.5,
+          pitch,
+          baseR: pitch * 0.305,
+        };
+      }
+
+      function countSameNeighbors(r, c) {
+        const g = grid.cells[r][c].group;
+        if (g === 0) return 0;
+        let count = 0;
+        if (r > 0 && grid.cells[r - 1][c].group === g) count++;
+        if (r < GRID_N - 1 && grid.cells[r + 1][c].group === g) count++;
+        if (c > 0 && grid.cells[r][c - 1].group === g) count++;
+        if (c < GRID_N - 1 && grid.cells[r][c + 1].group === g) count++;
+        return count;
+      }
+
+      function handleGridClick(px, py) {
+        computeGridMetrics();
+        const { startX, startY, pitch } = grid.metrics;
+        const c = Math.round((px - startX) / pitch);
+        const r = Math.round((py - startY) / pitch);
+        if (r < 0 || r >= GRID_N || c < 0 || c >= GRID_N) return;
+        if (Math.hypot(px - (startX + c * pitch), py - (startY + r * pitch)) > pitch * 0.62) return;
+
+        const cell = grid.cells[r][c];
+        const neighbors = [];
+        if (r > 0 && grid.cells[r - 1][c].group > 0) neighbors.push(grid.cells[r - 1][c].group);
+        if (r < GRID_N - 1 && grid.cells[r + 1][c].group > 0) neighbors.push(grid.cells[r + 1][c].group);
+        if (c > 0 && grid.cells[r][c - 1].group > 0) neighbors.push(grid.cells[r][c - 1].group);
+        if (c < GRID_N - 1 && grid.cells[r][c + 1].group > 0) neighbors.push(grid.cells[r][c + 1].group);
+
+        if (cell.group === 0) {
+          cell.group = neighbors.length ? neighbors[0] : ((r + c) % 2 === 0 ? 1 : 2);
+        } else if (countSameNeighbors(r, c) === 0 && neighbors.length > 0) {
+          cell.group = neighbors[0];
+        } else {
+          cell.group = 0;
+        }
+        grid.ripples.push({ r, c, t: 0 });
+      }
+
+      function drawMetaballBridge(x1, y1, r1, x2, y2, r2, strength, color) {
+        if (strength <= 0.04 || r1 < 1 || r2 < 1) return;
+        const dx = x2 - x1, dy = y2 - y1;
+        const d = Math.hypot(dx, dy);
+        if (d < 0.001 || d <= Math.abs(r1 - r2)) return;
+
+        const ux = dx / d, uy = dy / d;
+        const nx = -uy, ny = ux;
+        const rAvg = 0.5 * (r1 + r2);
+        const alpha = 0.56 + 0.38 * strength;
+        const cosA = Math.cos(alpha), sinA = Math.sin(alpha);
+
+        const p1x = x1 + r1 * (cosA * ux + sinA * nx);
+        const p1y = y1 + r1 * (cosA * uy + sinA * ny);
+        const p2x = x2 + r2 * (-cosA * ux + sinA * nx);
+        const p2y = y2 + r2 * (-cosA * uy + sinA * ny);
+        const p3x = x2 + r2 * (-cosA * ux - sinA * nx);
+        const p3y = y2 + r2 * (-cosA * uy - sinA * ny);
+        const p4x = x1 + r1 * (cosA * ux - sinA * nx);
+        const p4y = y1 + r1 * (cosA * uy - sinA * ny);
+
+        const waist = rAvg * (0.04 + 0.41 * strength);
+        const hIdeal = ((4 / 3) * (rAvg * sinA - waist)) / Math.max(0.15, cosA);
+        const span = Math.max(0.5, d - (r1 + r2) * cosA);
+        const h = Math.max(0, Math.min(hIdeal, (span / (2 * Math.max(0.25, sinA))) * 0.96));
+
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.moveTo(p1x, p1y);
+        ctx.bezierCurveTo(
+          p1x + h * (sinA * ux - cosA * nx), p1y + h * (sinA * uy - cosA * ny),
+          p2x + h * (-sinA * ux - cosA * nx), p2y + h * (-sinA * uy - cosA * ny),
+          p2x, p2y
+        );
+        ctx.lineTo(p3x, p3y);
+        ctx.bezierCurveTo(
+          p3x + h * (-sinA * ux + cosA * nx), p3y + h * (-sinA * uy + cosA * ny),
+          p4x + h * (sinA * ux + cosA * nx), p4y + h * (sinA * uy + cosA * ny),
+          p4x, p4y
+        );
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      function renderDotGrid(dt) {
+        computeGridMetrics();
+        const { startX, startY, pitch, baseR } = grid.metrics;
+        const ease = 1 - Math.exp(-dt * 11);
+
+        for (let i = grid.ripples.length - 1; i >= 0; i--) {
+          grid.ripples[i].t += dt * 3.4;
+          if (grid.ripples[i].t > 5.5) grid.ripples.splice(i, 1);
+        }
+
+        const posX = Array.from({ length: GRID_N }, () => new Float32Array(GRID_N));
+        const posY = Array.from({ length: GRID_N }, () => new Float32Array(GRID_N));
+        const rad = Array.from({ length: GRID_N }, () => new Float32Array(GRID_N));
+
+        for (let r = 0; r < GRID_N; r++) {
+          for (let c = 0; c < GRID_N; c++) {
+            const cell = grid.cells[r][c];
+            cell.scale += ((cell.group > 0 ? 1 : 0) - cell.scale) * ease;
+            const bx = startX + c * pitch;
+            const by = startY + r * pitch;
+            let breath = 1 + 0.055 * Math.sin(timeSec * 1.55 + cell.phase);
+
+            for (let k = 0; k < grid.ripples.length; k++) {
+              const rp = grid.ripples[k];
+              const dCell = Math.hypot(r - rp.r, c - rp.c);
+              breath += Math.exp(-Math.pow(dCell - rp.t * 2.2, 2) * 1.4) * Math.exp(-rp.t * 0.55) * 0.22;
+            }
+
+            let targetDx = 0, targetDy = 0;
+            if (grid.pointerActive) {
+              const vx = grid.pointerX - bx, vy = grid.pointerY - by;
+              const dist = Math.hypot(vx, vy);
+              const infR = pitch * 2.45;
+              if (dist < infR) {
+                const f = Math.pow(1 - dist / infR, 2);
+                breath += f * 0.17;
+                if (dist > 1) {
+                  const pull = f * pitch * 0.11;
+                  targetDx = (vx / dist) * pull;
+                  targetDy = (vy / dist) * pull;
+                }
+              }
+            }
+
+            cell.dx += (targetDx - cell.dx) * ease;
+            cell.dy += (targetDy - cell.dy) * ease;
+            posX[r][c] = bx + cell.dx;
+            posY[r][c] = by + cell.dy;
+            rad[r][c] = baseR * cell.scale * breath;
+          }
+        }
+
+        for (let r = 0; r < GRID_N; r++) {
+          for (let c = 0; c < GRID_N - 1; c++) {
+            const g1 = grid.cells[r][c].group, g2 = grid.cells[r][c + 1].group;
+            let target = g1 > 0 && g1 === g2 ? 0.90 + 0.10 * Math.sin(timeSec * 1.8 + r * 0.9 + c * 0.6) : 0;
+            if (target > 0 && grid.pointerActive) {
+              const dist = Math.hypot(grid.pointerX - 0.5 * (posX[r][c] + posX[r][c + 1]), grid.pointerY - 0.5 * (posY[r][c] + posY[r][c + 1]));
+              if (dist < pitch * 2.2) target = Math.min(1.12, target + (1 - dist / (pitch * 2.2)) * 0.24);
+            }
+            grid.hEdges[r][c] += (target - grid.hEdges[r][c]) * ease;
+          }
+        }
+
+        for (let r = 0; r < GRID_N - 1; r++) {
+          for (let c = 0; c < GRID_N; c++) {
+            const g1 = grid.cells[r][c].group, g2 = grid.cells[r + 1][c].group;
+            let target = g1 > 0 && g1 === g2 ? 0.90 + 0.10 * Math.cos(timeSec * 1.7 + r * 0.7 + c * 0.8) : 0;
+            if (target > 0 && grid.pointerActive) {
+              const dist = Math.hypot(grid.pointerX - 0.5 * (posX[r][c] + posX[r + 1][c]), grid.pointerY - 0.5 * (posY[r][c] + posY[r + 1][c]));
+              if (dist < pitch * 2.2) target = Math.min(1.12, target + (1 - dist / (pitch * 2.2)) * 0.24);
+            }
+            grid.vEdges[r][c] += (target - grid.vEdges[r][c]) * ease;
+          }
+        }
+
+        for (let r = 0; r < GRID_N; r++) {
+          for (let c = 0; c < GRID_N; c++) {
+            if (grid.cells[r][c].scale < 0.35) {
+              const bx = startX + c * pitch, by = startY + r * pitch;
+              let dotAlpha = 0.25;
+              if (grid.pointerActive) {
+                const dist = Math.hypot(grid.pointerX - bx, grid.pointerY - by);
+                if (dist < pitch * 1.4) dotAlpha = 0.25 + (1 - dist / (pitch * 1.4)) * 0.45;
+              }
+              ctx.fillStyle = `rgba(230, 240, 245, ${dotAlpha.toFixed(3)})`;
+              ctx.beginPath();
+              ctx.arc(bx, by, 1.15, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+        }
+
+        const groupColors = { 1: COLOR_ICE, 2: COLOR_SLATE };
+        for (const grp of [2, 1]) {
+          const col = groupColors[grp];
+          for (let r = 0; r < GRID_N; r++) {
+            for (let c = 0; c < GRID_N - 1; c++) {
+              if (grid.cells[r][c].group === grp && grid.cells[r][c + 1].group === grp) {
+                drawMetaballBridge(posX[r][c], posY[r][c], rad[r][c], posX[r][c + 1], posY[r][c + 1], rad[r][c + 1], grid.hEdges[r][c], col);
+              }
+            }
+          }
+          for (let r = 0; r < GRID_N - 1; r++) {
+            for (let c = 0; c < GRID_N; c++) {
+              if (grid.cells[r][c].group === grp && grid.cells[r + 1][c].group === grp) {
+                drawMetaballBridge(posX[r][c], posY[r][c], rad[r][c], posX[r + 1][c], posY[r + 1][c], rad[r + 1][c], grid.vEdges[r][c], col);
+              }
+            }
+          }
+          ctx.fillStyle = col;
+          for (let r = 0; r < GRID_N; r++) {
+            for (let c = 0; c < GRID_N; c++) {
+              if (grid.cells[r][c].group === grp && countSameNeighbors(r, c) > 0 && rad[r][c] > 0.5) {
+                ctx.beginPath();
+                ctx.arc(posX[r][c], posY[r][c], rad[r][c], 0, Math.PI * 2);
+                ctx.fill();
+              }
+            }
+          }
+        }
+
+        ctx.fillStyle = COLOR_ORANGE;
+        for (let r = 0; r < GRID_N; r++) {
+          for (let c = 0; c < GRID_N; c++) {
+            if (grid.cells[r][c].group > 0 && countSameNeighbors(r, c) === 0 && rad[r][c] > 0.5) {
+              ctx.beginPath();
+              ctx.arc(posX[r][c], posY[r][c], rad[r][c], 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+        }
+      }
+
+      // =========================================================================
+      // MODE SWITCHING & TERMINAL STATUS BAR
+      // =========================================================================
+      function toggleMode() {
+        activeMode = activeMode === 'globe' ? 'grid' : 'globe';
+        if (activeMode === 'globe') {
+          canvas.classList.remove('mode-grid');
+        } else {
+          canvas.classList.add('mode-grid');
+        }
+        updateStatusBarText();
+        statusBar.classList.add('flash');
+        window.setTimeout(() => statusBar.classList.remove('flash'), 90);
+      }
+
+      statusBar.addEventListener('click', toggleMode);
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'm' || e.key === 'M') toggleMode();
+      });
+
+      // =========================================================================
+      // POINTER & TOUCH INTERACTION
+      // =========================================================================
+      function getCanvasPoint(e) {
+        const rect = canvas.getBoundingClientRect();
+        return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+      }
+
+      canvas.addEventListener('pointerdown', (e) => {
+        const pt = getCanvasPoint(e);
+        if (activeMode === 'globe') {
+          globe.dragging = true;
+          globe.lastX = pt.x;
+          globe.lastY = pt.y;
+          globe.velX = 0;
+          globe.velY = 0;
+          canvas.classList.add('dragging');
+          canvas.setPointerCapture(e.pointerId);
+        } else {
+          grid.pointerActive = true;
+          grid.pointerX = pt.x;
+          grid.pointerY = pt.y;
+          handleGridClick(pt.x, pt.y);
+        }
+      });
+
+      canvas.addEventListener('pointermove', (e) => {
+        const pt = getCanvasPoint(e);
+        if (activeMode === 'globe') {
+          if (!globe.dragging) return;
+          const dx = pt.x - globe.lastX;
+          const dy = pt.y - globe.lastY;
+          globe.lastX = pt.x;
+          globe.lastY = pt.y;
+          const ax = dx * 0.0068;
+          const ay = dy * 0.0068;
+          globe.rot = mat3Mul(mat3Mul(mat3RotX(ay), mat3RotY(ax)), globe.rot);
+          mat3Orthonormalize(globe.rot);
+          globe.velX = ax;
+          globe.velY = ay;
+          updateTelemetryHUD();
+        } else {
+          grid.pointerActive = true;
+          grid.pointerX = pt.x;
+          grid.pointerY = pt.y;
+        }
+      });
+
+      function endGlobeDrag(e) {
+        if (!globe.dragging) return;
+        globe.dragging = false;
+        canvas.classList.remove('dragging');
+        if (e && canvas.hasPointerCapture(e.pointerId)) {
+          canvas.releasePointerCapture(e.pointerId);
+        }
+        scheduleExactPointFetch();
+      }
+
+      canvas.addEventListener('pointerup', endGlobeDrag);
+      canvas.addEventListener('pointercancel', endGlobeDrag);
+      canvas.addEventListener('pointerleave', () => {
+        grid.pointerActive = false;
+      });
+
+      // =========================================================================
+      // RESIZE & RENDER LOOP
+      // =========================================================================
+      function resize() {
+        const rect = canvas.getBoundingClientRect();
+        width = Math.max(1, rect.width);
+        height = Math.max(1, rect.height);
+        dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+        canvas.width = Math.round(width * dpr);
+        canvas.height = Math.round(height * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      function frame(ts) {
+        const dt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
+        lastTs = ts;
+        timeSec += dt;
+
+        ctx.fillStyle = COLOR_BG;
+        ctx.fillRect(0, 0, width, height);
+
+        if (activeMode === 'globe') {
+          renderGlobe(dt);
+        } else {
+          renderDotGrid(dt);
+        }
+
+        requestAnimationFrame(frame);
+      }
+
+      // Initialize geometry, start render loop, and fetch live global weather
+      buildGraticule();
+      buildCoastlines();
+      buildSphericalIsobars();
+      initDotGrid();
+      updateTelemetryHUD();
+      resize();
+      window.addEventListener('resize', resize);
+      requestAnimationFrame(frame);
+
+      fetchGlobalWeather();
+      window.setInterval(fetchGlobalWeather, WX_REFRESH_MS);
+    })();
+  </script>
+</body>
+</html>
