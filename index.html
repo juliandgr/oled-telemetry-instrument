@@ -200,6 +200,204 @@
       border-bottom-color: #415A66;
     }
 
+    /* 7-Day Isobar Simulation Timeline (visible in M01:TOPO) */
+    .timeline-wrap {
+      flex: 0 0 auto;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 0 16px 8px 16px;
+      background: #000000;
+      z-index: 20;
+    }
+
+    .timeline-wrap.hidden {
+      display: none;
+    }
+
+    .tl-play {
+      appearance: none;
+      -webkit-appearance: none;
+      background: #000000;
+      color: #E6F0F5;
+      border: 1px solid rgba(230, 240, 245, 0.35);
+      border-radius: 0;
+      width: 28px;
+      height: 22px;
+      font-family: inherit;
+      font-size: 9px;
+      line-height: 20px;
+      text-align: center;
+      cursor: pointer;
+      outline: none;
+      flex: 0 0 auto;
+      touch-action: manipulation;
+    }
+
+    .tl-play:hover,
+    .tl-play.playing {
+      border-color: #A5C9D8;
+      color: #A5C9D8;
+    }
+
+    .tl-slider {
+      appearance: none;
+      -webkit-appearance: none;
+      flex: 1 1 auto;
+      min-width: 60px;
+      height: 2px;
+      background: rgba(230, 240, 245, 0.25);
+      outline: none;
+      border-radius: 0;
+      cursor: pointer;
+      touch-action: pan-x;
+    }
+
+    .tl-slider::-webkit-slider-thumb {
+      appearance: none;
+      -webkit-appearance: none;
+      width: 8px;
+      height: 14px;
+      background: #A5C9D8;
+      border: none;
+      border-radius: 0;
+      cursor: pointer;
+    }
+
+    .tl-slider::-moz-range-thumb {
+      width: 8px;
+      height: 14px;
+      background: #A5C9D8;
+      border: none;
+      border-radius: 0;
+      cursor: pointer;
+    }
+
+    .tl-label {
+      flex: 0 0 auto;
+      font-size: 9.5px;
+      color: #A5C9D8;
+      letter-spacing: 0.06em;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      min-width: 112px;
+      text-align: right;
+    }
+
+    /* Location Dropdown Menu (pure OLED black, 1px hairline border) */
+    .loc-menu {
+      position: fixed;
+      left: 16px;
+      bottom: 46px;
+      width: min(280px, calc(100vw - 32px));
+      background: #000000;
+      border: 1px solid #A5C9D8;
+      border-radius: 0;
+      z-index: 40;
+      display: none;
+      flex-direction: column;
+      max-height: 62dvh;
+      overflow-y: auto;
+    }
+
+    .loc-menu.open {
+      display: flex;
+    }
+
+    .loc-menu-head {
+      padding: 7px 10px;
+      font-size: 9px;
+      color: #A5C9D8;
+      letter-spacing: 0.08em;
+      border-bottom: 1px solid rgba(230, 240, 245, 0.22);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .loc-search-row {
+      display: flex;
+      border-bottom: 1px solid rgba(230, 240, 245, 0.22);
+    }
+
+    .loc-input {
+      appearance: none;
+      -webkit-appearance: none;
+      flex: 1 1 auto;
+      min-width: 0;
+      background: #000000;
+      color: #E6F0F5;
+      border: none;
+      border-radius: 0;
+      padding: 8px 10px;
+      font-family: inherit;
+      font-size: 10px;
+      letter-spacing: 0.05em;
+      outline: none;
+    }
+
+    .loc-input::placeholder {
+      color: rgba(230, 240, 245, 0.35);
+    }
+
+    .loc-go-btn {
+      appearance: none;
+      -webkit-appearance: none;
+      background: #000000;
+      color: #A5C9D8;
+      border: none;
+      border-left: 1px solid rgba(230, 240, 245, 0.22);
+      border-radius: 0;
+      padding: 0 12px;
+      font-family: inherit;
+      font-size: 10px;
+      cursor: pointer;
+    }
+
+    .loc-go-btn:active {
+      background: #A5C9D8;
+      color: #000000;
+    }
+
+    .loc-item {
+      appearance: none;
+      -webkit-appearance: none;
+      width: 100%;
+      background: #000000;
+      color: #E6F0F5;
+      border: none;
+      border-bottom: 1px solid rgba(230, 240, 245, 0.12);
+      border-radius: 0;
+      padding: 8px 10px;
+      font-family: inherit;
+      font-size: 10px;
+      letter-spacing: 0.06em;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      text-align: left;
+      cursor: pointer;
+    }
+
+    .loc-item:last-child {
+      border-bottom: none;
+    }
+
+    .loc-item:hover,
+    .loc-item:active {
+      background: rgba(165, 201, 216, 0.18);
+    }
+
+    .loc-item.gps-row {
+      color: #A5C9D8;
+      border-bottom-color: rgba(230, 240, 245, 0.22);
+    }
+
+    .loc-coords {
+      font-size: 8.5px;
+      color: rgba(230, 240, 245, 0.42);
+    }
+
     .status-bar-wrap {
       flex: 0 0 auto;
       padding: 0 16px 14px 16px;
@@ -333,15 +531,70 @@
       </div>
     </section>
 
+    <div id="wx-timeline" class="timeline-wrap" aria-label="7-day isobar simulation timeline">
+      <button id="tl-play-btn" type="button" class="tl-play" aria-label="Play or pause 7-day isobar simulation">▶</button>
+      <input id="tl-slider" type="range" class="tl-slider" min="0" max="27" step="0.05" value="0" aria-label="Scrub 7-day synoptic forecast hour" />
+      <span id="tl-label" class="tl-label">+00h · LIVE</span>
+    </div>
+
+    <aside id="loc-menu" class="loc-menu" aria-label="Select location" aria-hidden="true">
+      <div class="loc-menu-head">
+        <span>LOCATION SELECT</span>
+        <span>[ESC]</span>
+      </div>
+      <form id="loc-search-form" class="loc-search-row">
+        <input id="loc-search-input" type="text" class="loc-input" placeholder="City or lat, lon" autocomplete="off" />
+        <button type="submit" class="loc-go-btn">GO</button>
+      </form>
+      <button type="button" class="loc-item gps-row" data-action="gps">
+        <span>◎ USE GPS LOCATION</span>
+        <span class="loc-coords">AUTO</span>
+      </button>
+      <button type="button" class="loc-item" data-lat="-34.6037" data-lon="-58.3816" data-name="BUENOS AIRES">
+        <span>BUENOS AIRES</span>
+        <span class="loc-coords">34.6°S 58.4°W</span>
+      </button>
+      <button type="button" class="loc-item" data-lat="39.1582" data-lon="-75.5244" data-name="DOVER, DE">
+        <span>DOVER, DE</span>
+        <span class="loc-coords">39.2°N 75.5°W</span>
+      </button>
+      <button type="button" class="loc-item" data-lat="40.7128" data-lon="-74.0060" data-name="NEW YORK">
+        <span>NEW YORK</span>
+        <span class="loc-coords">40.7°N 74.0°W</span>
+      </button>
+      <button type="button" class="loc-item" data-lat="51.5074" data-lon="-0.1278" data-name="LONDON">
+        <span>LONDON</span>
+        <span class="loc-coords">51.5°N 0.1°W</span>
+      </button>
+      <button type="button" class="loc-item" data-lat="35.6762" data-lon="139.6503" data-name="TOKYO">
+        <span>TOKYO</span>
+        <span class="loc-coords">35.7°N 139.7°E</span>
+      </button>
+      <button type="button" class="loc-item" data-lat="-89.90" data-lon="0.00" data-name="SOUTH POLE">
+        <span>SOUTH POLE</span>
+        <span class="loc-coords">89.9°S 0.0°E</span>
+      </button>
+      <button type="button" class="loc-item" data-lat="89.90" data-lon="0.00" data-name="NORTH POLE">
+        <span>NORTH POLE</span>
+        <span class="loc-coords">89.9°N 0.0°E</span>
+      </button>
+      <button type="button" class="loc-item" data-lat="-35.9914" data-lon="-59.3016" data-name="ORIGIN">
+        <span>DEFAULT ORIGIN</span>
+        <span class="loc-coords">36.0°S 59.3°W</span>
+      </button>
+    </aside>
+
     <footer class="status-bar-wrap">
       <div class="status-bar" role="group" aria-label="Instrument status and controls">
         <button
           id="loc-align-btn"
           type="button"
           class="status-seg status-loc"
-          aria-label="Align globe to current GPS location for live temperature and pressure"
-          title="Align to current GPS location"
-        >[LOC]</button>
+          aria-label="Open location selector menu"
+          aria-expanded="false"
+          aria-controls="loc-menu"
+          title="Select or search location"
+        >[LOC ▾]</button>
         <button
           id="mode-toggle-bar"
           type="button"
@@ -384,6 +637,14 @@
       const hudLon = document.getElementById('hud-lon');
       const statusBar = document.getElementById('mode-toggle-bar');
       const locAlignBtn = document.getElementById('loc-align-btn');
+      const wxTimeline = document.getElementById('wx-timeline');
+      const tlPlayBtn = document.getElementById('tl-play-btn');
+      const tlSlider = document.getElementById('tl-slider');
+      const tlLabel = document.getElementById('tl-label');
+      const locMenu = document.getElementById('loc-menu');
+      const locSearchForm = document.getElementById('loc-search-form');
+      const locSearchInput = document.getElementById('loc-search-input');
+      const locItems = Array.from(locMenu.querySelectorAll('.loc-item'));
       const gridMetricTabs = document.getElementById('grid-metric-tabs');
       const metricTabBtns = Array.from(gridMetricTabs.querySelectorAll('.metric-tab'));
       const statusLeft = document.getElementById('status-left');
@@ -473,29 +734,38 @@
       }
 
       // =========================================================================
-      // LIVE OPEN-METEO GLOBAL BAROMETRIC & THERMAL DATA ENGINE
+      // LIVE OPEN-METEO GLOBAL 7-DAY BAROMETRIC & THERMAL SIMULATION ENGINE
       // =========================================================================
-      const WX_LATS = [-72, -54, -36, -18, 0, 18, 36, 54, 72];
-      const WX_LONS = Array.from({ length: 18 }, (_, i) => -170 + i * 20);
-      const WX_REFRESH_MS = 15 * 60 * 1000; // 15 minutes
+      const WX_SIM_LATS = [-72, -48, -24, 0, 24, 48, 72];
+      const WX_SIM_LONS = [-165, -135, -105, -75, -45, -15, 15, 45, 75, 105, 135, 165];
+      const WX_CACHE_KEY = 'oled_wx_7d_v1';
+      const WX_CACHE_TTL_MS = 60 * 60 * 1000; // 60 min cache to conserve free API quota
+      const WX_REFRESH_MS = 60 * 60 * 1000;
+      const SIM_FRAME_COUNT = 28; // 7 days * 4 synoptic frames/day (every 6h)
 
       const weather = {
         live: false,
         syncing: true,
         updatedUtc: '',
-        samples: null,      // [{ x, y, z, wArea, p, t }] 3D unit-sphere samples (zero polar singularity)
-        exactPoint: null,   // { lat, lon, tempC, pressure } from debounced 1-point fetch
+        samples: null,        // Current interpolated [{ x, y, z, wArea, p, t }]
+        frames: null,         // Array of 28 synoptic frames: { timeIso, label, pArr[], tArr[] }
+        coords: null,         // Static 86 unit-sphere coordinates [{ x, y, z, wArea }]
+        simFrame: 0,          // Continuous float [0..27]
+        lastBuiltFrame: -1,
+        playing: false,
+        exactPoint: null,     // { lat, lon, tempC, pressure } from debounced 1-point fetch
         pointTimer: null,
         pointAbort: null,
         statusNotice: '',
         noticeTimer: null,
         locating: false,
+        locMenuOpen: false,
         daily: null,
         selectedDay: 0,
         activeMetric: 'temp', // 'temp' | 'rain' | 'wind'
       };
 
-      // Fallback synoptic model (used only during initial 300ms load or if offline)
+      // Fallback synoptic model (used during initial load or if offline / rate-limited)
       const fallbackSeeds = [
         { type: 'H', lat: -18, lon: -78, amp: 14, sig: 0.48 },
         { type: 'L', lat: -48, lon: -36, amp: -22, sig: 0.45 },
@@ -510,19 +780,27 @@
       });
 
       function sampleFallbackPressure(x, y, z) {
+        // Gentle eastward Rossby drift when scrubbing fallback simulation offline
+        const drift = weather.simFrame * 0.09;
+        const cd = Math.cos(drift);
+        const sd = Math.sin(drift);
+        const rx = x * cd - z * sd;
+        const rz = x * sd + z * cd;
+        const ampWave = 1 + 0.14 * Math.sin(weather.simFrame * 0.35);
+
         let p = 1013.2;
         for (let i = 0; i < fallbackSeeds.length; i++) {
           const c = fallbackSeeds[i];
-          const dx = x - c.x, dy = y - c.y, dz = z - c.z;
-          p += c.amp * Math.exp(-(dx * dx + dy * dy + dz * dz) / (2 * c.sig * c.sig));
+          const dx = rx - c.x, dy = y - c.y, dz = rz - c.z;
+          p += c.amp * ampWave * Math.exp(-(dx * dx + dy * dy + dz * dz) / (2 * c.sig * c.sig));
         }
-        p += 2.6 * Math.sin(3.1 * x + 1.9 * y) * Math.cos(2.3 * z - 1.2 * x);
-        p += 1.8 * Math.cos(2.7 * y - 2.8 * z + 0.8 * x);
+        p += 2.6 * Math.sin(3.1 * rx + 1.9 * y + drift * 0.8) * Math.cos(2.3 * rz - 1.2 * rx);
+        p += 1.8 * Math.cos(2.7 * y - 2.8 * rz + 0.8 * rx);
         return p;
       }
 
       // Isotropic 3D spherical Gaussian kernel (C-infinity smooth across North/South poles & antimeridian)
-      const INV_2SIGMA2 = 1 / (2 * 0.285 * 0.285);
+      const INV_2SIGMA2 = 1 / (2 * 0.33 * 0.33);
 
       function sampleSphericalPressureVec(x, y, z) {
         if (!weather.samples) return sampleFallbackPressure(x, y, z);
@@ -533,7 +811,7 @@
           const s = pts[i];
           const dx = x - s.x, dy = y - s.y, dz = z - s.z;
           const d2 = dx * dx + dy * dy + dz * dz;
-          if (d2 > 1.35) continue; // fast cutoff beyond ~68 deg geodesic distance
+          if (d2 > 1.55) continue;
           const w = s.wArea * Math.exp(-d2 * INV_2SIGMA2);
           num += w * s.p;
           den += w;
@@ -550,7 +828,7 @@
           const s = pts[i];
           const dx = x - s.x, dy = y - s.y, dz = z - s.z;
           const d2 = dx * dx + dy * dy + dz * dz;
-          if (d2 > 1.35) continue;
+          if (d2 > 1.55) continue;
           const w = s.wArea * Math.exp(-d2 * INV_2SIGMA2);
           num += w * s.t;
           den += w;
@@ -568,67 +846,197 @@
         return sampleSphericalTempVec(v[0], v[1], v[2]);
       }
 
+      function formatSimLabel(frameFloat) {
+        const idx = Math.max(0, Math.min(SIM_FRAME_COUNT - 1, Math.round(frameFloat)));
+        const hoursAhead = Math.round(frameFloat * 6);
+        const hStr = `+${String(hoursAhead).padStart(3, '0')}h`;
+        if (weather.frames && weather.frames[idx]) {
+          return `${hStr} · ${weather.frames[idx].label}`;
+        }
+        const day = Math.floor(hoursAhead / 24);
+        const hh = String((hoursAhead % 24)).padStart(2, '0');
+        return `${hStr} · D+${day} ${hh}z`;
+      }
+
+      let cachedIsoVals = null;
+
+      function precomputeFrameIcoPressures() {
+        if (!weather.frames || !weather.coords) return;
+        const ico = getGeodesicIcosphere(4);
+        const { verts } = ico;
+        const nV = verts.length;
+        const nC = weather.coords.length;
+        const coords = weather.coords;
+
+        // Precompute static Gaussian weight matrix once (sparse: skip d2 > 1.55)
+        const weights = new Array(nV);
+        for (let vi = 0; vi < nV; vi++) {
+          const [vx, vy, vz] = verts[vi];
+          const idxs = [];
+          const ws = [];
+          let sumW = 0;
+          for (let ci = 0; ci < nC; ci++) {
+            const c = coords[ci];
+            const dx = vx - c.x, dy = vy - c.y, dz = vz - c.z;
+            const d2 = dx * dx + dy * dy + dz * dz;
+            if (d2 > 1.55) continue;
+            const w = c.wArea * Math.exp(-d2 * INV_2SIGMA2);
+            idxs.push(ci);
+            ws.push(w);
+            sumW += w;
+          }
+          const inv = sumW > 1e-9 ? 1 / sumW : 0;
+          weights[vi] = { idxs, ws: ws.map((w) => w * inv) };
+        }
+
+        for (let fi = 0; fi < weather.frames.length; fi++) {
+          const fr = weather.frames[fi];
+          const icoP = new Float32Array(nV);
+          const pArr = fr.pArr;
+          for (let vi = 0; vi < nV; vi++) {
+            const wRow = weights[vi];
+            let p = 0;
+            for (let k = 0; k < wRow.idxs.length; k++) {
+              p += pArr[wRow.idxs[k]] * wRow.ws[k];
+            }
+            icoP[vi] = p || 1013.2;
+          }
+          fr.icoP = icoP;
+        }
+      }
+
+      function applySimFrame(frameFloat, smoothPasses = 1) {
+        const clamped = Math.max(0, Math.min(SIM_FRAME_COUNT - 1, frameFloat));
+        weather.simFrame = clamped;
+        tlSlider.value = clamped.toFixed(2);
+        tlLabel.textContent = formatSimLabel(clamped);
+
+        if (weather.frames && weather.coords && weather.frames.length >= 2) {
+          const i0 = Math.floor(clamped);
+          const i1 = Math.min(weather.frames.length - 1, i0 + 1);
+          const alpha = clamped - i0;
+          const f0 = weather.frames[i0];
+          const f1 = weather.frames[i1];
+          const coords = weather.coords;
+          if (!weather.samples || weather.samples.length !== coords.length) {
+            weather.samples = coords.map((c) => ({ x: c.x, y: c.y, z: c.z, wArea: c.wArea, p: 1013.2, t: 0 }));
+          }
+          for (let i = 0; i < coords.length; i++) {
+            weather.samples[i].p = f0.pArr[i] + (f1.pArr[i] - f0.pArr[i]) * alpha;
+            weather.samples[i].t = f0.tArr[i] + (f1.tArr[i] - f0.tArr[i]) * alpha;
+          }
+          if (f0.icoP && f1.icoP) {
+            const nV = f0.icoP.length;
+            if (!cachedIsoVals || cachedIsoVals.length !== nV) {
+              cachedIsoVals = new Float32Array(nV);
+            }
+            for (let i = 0; i < nV; i++) {
+              cachedIsoVals[i] = f0.icoP[i] + (f1.icoP[i] - f0.icoP[i]) * alpha;
+            }
+          }
+        } else {
+          cachedIsoVals = null;
+        }
+
+        weather.lastBuiltFrame = clamped;
+        buildSphericalIsobars(smoothPasses);
+        updateTelemetryHUD();
+      }
+
+      function formatFrameUtcLabel(isoStr) {
+        if (!isoStr || !isoStr.includes('T')) return 'LIVE';
+        const [dPart, tPart] = isoStr.split('T');
+        const [y, m, d] = dPart.split('-').map(Number);
+        const dt = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+        const dayName = DAY_NAMES_EN[dt.getUTCDay()] || 'DAY';
+        return `${dayName} ${String(d).padStart(2, '0')} ${tPart.slice(0, 2)}z`;
+      }
+
+      function hydrateGlobalPayload(coordsMeta, frames, updatedUtc) {
+        weather.coords = coordsMeta.map((c) => {
+          const v = latLonToVec3(c[0] * DEG2RAD, c[1] * DEG2RAD);
+          return { x: v[0], y: v[1], z: v[2], wArea: c[2] };
+        });
+        weather.frames = frames;
+        weather.live = true;
+        weather.syncing = false;
+        weather.updatedUtc = updatedUtc;
+        precomputeFrameIcoPressures();
+        applySimFrame(weather.simFrame, 3);
+      }
+
       async function fetchGlobalWeather() {
+        // 7x12 global grid + true North & South pole samples (86 points in 1 request!)
+        const coords = [];
+        for (let r = 0; r < WX_SIM_LATS.length; r++) {
+          for (let c = 0; c < WX_SIM_LONS.length; c++) {
+            coords.push([WX_SIM_LATS[r], WX_SIM_LONS[c], Math.max(0.26, Math.cos(WX_SIM_LATS[r] * DEG2RAD))]);
+          }
+        }
+        coords.push([-89.9, 0, 0.90]);
+        coords.push([89.9, 0, 0.90]);
+
+        // 1. Try localStorage cache first to protect Open-Meteo daily quota
+        try {
+          const raw = localStorage.getItem(WX_CACHE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && parsed.ts && Date.now() - parsed.ts < WX_CACHE_TTL_MS && Array.isArray(parsed.frames) && parsed.frames.length >= 2) {
+              hydrateGlobalPayload(coords, parsed.frames, parsed.updatedUtc || 'cached');
+              scheduleExactPointFetch();
+              return;
+            }
+          }
+        } catch (_) {}
+
         weather.syncing = true;
         updateStatusBarText();
 
-        // 9x18 global grid + true North & South pole samples (164 points -> 2 batches of 82)
-        const coords = [];
-        for (let r = 0; r < WX_LATS.length; r++) {
-          for (let c = 0; c < WX_LONS.length; c++) {
-            coords.push([WX_LATS[r], WX_LONS[c], Math.max(0.22, Math.cos(WX_LATS[r] * DEG2RAD))]);
-          }
-        }
-        coords.push([-89.9, 0, 0.85]);
-        coords.push([89.9, 0, 0.85]);
-
-        const half = Math.floor(coords.length / 2);
-        const batches = [coords.slice(0, half), coords.slice(half)];
-
         try {
-          const results = await Promise.all(
-            batches.map(async (batch) => {
-              const lats = batch.map((p) => p[0]).join(',');
-              const lons = batch.map((p) => p[1]).join(',');
-              const url = `https://api.open-meteo.com/v1/forecast?latitude=${lats}&longitude=${lons}&current=pressure_msl,temperature_2m&timezone=GMT`;
-              const res = await fetch(url);
-              if (!res.ok) throw new Error(`HTTP ${res.status}`);
-              return res.json();
-            })
-          );
-
-          const merged = [...results[0], ...results[1]];
-          if (merged.length !== coords.length) {
-            throw new Error('Incomplete global grid');
+          const lats = coords.map((p) => p[0]).join(',');
+          const lons = coords.map((p) => p[1]).join(',');
+          const url = `https://api.open-meteo.com/v1/forecast?latitude=${lats}&longitude=${lons}&hourly=pressure_msl,temperature_2m&forecast_days=7&timezone=GMT`;
+          const res = await fetch(url);
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const data = await res.json();
+          if (!Array.isArray(data) || data.length !== coords.length) {
+            throw new Error('Incomplete 7-day grid');
           }
 
-          const samples = [];
-          for (let i = 0; i < coords.length; i++) {
-            const cur = merged[i]?.current || {};
-            const v = latLonToVec3(coords[i][0] * DEG2RAD, coords[i][1] * DEG2RAD);
-            samples.push({
-              x: v[0],
-              y: v[1],
-              z: v[2],
-              wArea: coords[i][2],
-              p: typeof cur.pressure_msl === 'number' ? cur.pressure_msl : 1013.2,
-              t: typeof cur.temperature_2m === 'number' ? cur.temperature_2m : 0,
+          const refTimes = data[0]?.hourly?.time || [];
+          const frames = [];
+          for (let f = 0; f < SIM_FRAME_COUNT; f++) {
+            const hIdx = Math.min(refTimes.length - 1, f * 6);
+            const pArr = new Array(coords.length);
+            const tArr = new Array(coords.length);
+            for (let i = 0; i < coords.length; i++) {
+              const hr = data[i]?.hourly || {};
+              const pv = hr.pressure_msl?.[hIdx];
+              const tv = hr.temperature_2m?.[hIdx];
+              pArr[i] = typeof pv === 'number' ? Number(pv.toFixed(1)) : 1013.2;
+              tArr[i] = typeof tv === 'number' ? Number(tv.toFixed(1)) : 0;
+            }
+            const iso = refTimes[hIdx] || '';
+            frames.push({
+              timeIso: iso,
+              label: formatFrameUtcLabel(iso),
+              pArr,
+              tArr,
             });
           }
 
-          weather.samples = samples;
-          weather.live = true;
-          weather.syncing = false;
+          const firstIso = frames[0]?.timeIso || '';
+          const updatedUtc = firstIso.includes('T') ? firstIso.split('T')[1].slice(0, 5) + 'z' : 'live';
 
-          const ts = merged[0]?.current?.time || '';
-          weather.updatedUtc = ts.includes('T') ? ts.split('T')[1].slice(0, 5) + 'z' : 'live';
+          try {
+            localStorage.setItem(WX_CACHE_KEY, JSON.stringify({ ts: Date.now(), updatedUtc, frames }));
+          } catch (_) {}
 
-          // Rebuild geodesic icosphere isobars & synoptic H/L centers from real-time global pressure
-          buildSphericalIsobars();
-          updateTelemetryHUD();
+          hydrateGlobalPayload(coords, frames, updatedUtc);
           scheduleExactPointFetch();
         } catch (err) {
           weather.syncing = false;
+          tlLabel.textContent = formatSimLabel(weather.simFrame);
           updateStatusBarText();
         }
       }
@@ -968,19 +1376,27 @@
       }
 
       // Geodesic Marching Triangles: 100% seamless isobars everywhere including both poles
-      function buildSphericalIsobars() {
+      function buildSphericalIsobars(smoothPasses = 3) {
         const ico = getGeodesicIcosphere(4);
         const { verts, faces, neighbors } = ico;
-        const vals = new Float32Array(verts.length);
+        const vals = cachedIsoVals || new Float32Array(verts.length);
 
         let minP = Infinity;
         let maxP = -Infinity;
-        for (let i = 0; i < verts.length; i++) {
-          const [x, y, z] = verts[i];
-          const p = sampleSphericalPressureVec(x, y, z);
-          vals[i] = p;
-          if (p < minP) minP = p;
-          if (p > maxP) maxP = p;
+        if (cachedIsoVals) {
+          for (let i = 0; i < vals.length; i++) {
+            const p = vals[i];
+            if (p < minP) minP = p;
+            if (p > maxP) maxP = p;
+          }
+        } else {
+          for (let i = 0; i < verts.length; i++) {
+            const [x, y, z] = verts[i];
+            const p = sampleSphericalPressureVec(x, y, z);
+            vals[i] = p;
+            if (p < minP) minP = p;
+            if (p > maxP) maxP = p;
+          }
         }
 
         const levels = [];
@@ -1074,7 +1490,7 @@
 
               if (chain.length < 4) continue;
               const isClosed = chain[0] === chain[chain.length - 1];
-              const poly = smoothSphericalPolyline(chain.map((k) => pts.get(k)), isClosed, 3);
+              const poly = smoothSphericalPolyline(chain.map((k) => pts.get(k)), isClosed, smoothPasses);
               allPolylines.push({ points: poly, closed: isClosed, major: isMajor });
             }
           }
@@ -1116,10 +1532,10 @@
         } else if (globe.userLoc) {
           const { latDeg, lonDeg } = getCenterLatLon();
           const isCentered = Math.hypot(globe.userLoc.lat - latDeg, globe.userLoc.lon - lonDeg) < 2.0;
-          locAlignBtn.textContent = isCentered ? '◉ LOC' : '[LOC]';
+          locAlignBtn.textContent = isCentered ? '◉ LOC ▾' : '[LOC ▾]';
           locAlignBtn.classList.toggle('locked', isCentered);
         } else {
-          locAlignBtn.textContent = '[LOC]';
+          locAlignBtn.textContent = '[LOC ▾]';
           locAlignBtn.classList.remove('locked');
         }
 
@@ -1922,14 +2338,52 @@
         });
       }
 
+      function setLocMenuOpen(open) {
+        weather.locMenuOpen = open;
+        locMenu.classList.toggle('open', open);
+        locMenu.setAttribute('aria-hidden', open ? 'false' : 'true');
+        locAlignBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      }
+
+      function selectLocation(lat, lon, label) {
+        setLocMenuOpen(false);
+        globe.userLoc = {
+          lat,
+          lon,
+          vec: latLonToVec3(lat * DEG2RAD, lon * DEG2RAD),
+        };
+        if (activeMode === 'globe') {
+          animateGlobeToLatLon(lat, lon, Math.max(globe.targetZoom, 1.15));
+        } else {
+          globe.rot = createRotationForLatLon(lat, lon);
+          updateTelemetryHUD();
+        }
+        if (label) {
+          showStatusNotice(`loc -> ${label.toLowerCase()}`, 1800);
+        }
+        fetchExactPointWeather(lat, lon);
+      }
+
+      function toggleSimPlay() {
+        weather.playing = !weather.playing;
+        tlPlayBtn.textContent = weather.playing ? '❚❚' : '▶';
+        tlPlayBtn.classList.toggle('playing', weather.playing);
+        if (!weather.playing) {
+          applySimFrame(weather.simFrame, 3); // crisp polish pass when paused
+        }
+      }
+
       function toggleMode() {
         activeMode = activeMode === 'globe' ? 'grid' : 'globe';
+        setLocMenuOpen(false);
         if (activeMode === 'globe') {
           canvas.classList.remove('mode-grid');
           gridMetricTabs.classList.remove('visible');
+          wxTimeline.classList.remove('hidden');
         } else {
           canvas.classList.add('mode-grid');
           gridMetricTabs.classList.add('visible');
+          wxTimeline.classList.add('hidden');
           if (!weather.daily) {
             const { latDeg, lonDeg } = getCenterLatLon();
             fetchExactPointWeather(latDeg, lonDeg);
@@ -1956,11 +2410,12 @@
       }
 
       function alignToUserLocation() {
+        setLocMenuOpen(false);
         locAlignBtn.classList.add('flash');
         window.setTimeout(() => locAlignBtn.classList.remove('flash'), 90);
 
         if (!('geolocation' in navigator)) {
-          showStatusNotice('gps unavailable · drag globe');
+          showStatusNotice('gps unavailable · pick city');
           return;
         }
 
@@ -1974,35 +2429,94 @@
             weather.locating = false;
             weather.statusNotice = '';
             if (weather.noticeTimer) clearTimeout(weather.noticeTimer);
-
-            globe.userLoc = {
-              lat,
-              lon,
-              vec: latLonToVec3(lat * DEG2RAD, lon * DEG2RAD),
-            };
-            if (activeMode === 'globe') {
-              animateGlobeToLatLon(lat, lon, Math.max(globe.targetZoom, 1.15));
-            } else {
-              globe.rot = createRotationForLatLon(lat, lon);
-              updateTelemetryHUD();
-            }
-            fetchExactPointWeather(lat, lon);
+            selectLocation(lat, lon, 'GPS');
           },
           (err) => {
             weather.locating = false;
-            const msg = err && err.code === 1 ? 'gps denied · drag globe' : 'gps timeout · drag globe';
+            const msg = err && err.code === 1 ? 'gps denied · pick city' : 'gps timeout · pick city';
             showStatusNotice(msg, 2800);
           },
           { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
         );
       }
 
+      tlPlayBtn.addEventListener('click', toggleSimPlay);
+      tlSlider.addEventListener('input', () => {
+        if (weather.playing) toggleSimPlay();
+        applySimFrame(parseFloat(tlSlider.value), 1);
+      });
+      tlSlider.addEventListener('change', () => {
+        applySimFrame(parseFloat(tlSlider.value), 3);
+      });
+
       statusBar.addEventListener('click', toggleMode);
-      locAlignBtn.addEventListener('click', alignToUserLocation);
+      locAlignBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        setLocMenuOpen(!weather.locMenuOpen);
+      });
+
+      locItems.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if (btn.dataset.action === 'gps') {
+            alignToUserLocation();
+          } else {
+            selectLocation(parseFloat(btn.dataset.lat), parseFloat(btn.dataset.lon), btn.dataset.name);
+          }
+        });
+      });
+
+      locSearchForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const q = (locSearchInput.value || '').trim();
+        if (!q) return;
+
+        // Direct "lat, lon" coordinate parsing
+        const coordMatch = q.match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);
+        if (coordMatch) {
+          const lat = Math.max(-89.9, Math.min(89.9, parseFloat(coordMatch[1])));
+          const lon = Math.max(-180, Math.min(180, parseFloat(coordMatch[2])));
+          locSearchInput.value = '';
+          selectLocation(lat, lon, `${lat.toFixed(1)},${lon.toFixed(1)}`);
+          return;
+        }
+
+        // Open-Meteo free Geocoding API city lookup
+        showStatusNotice(`searching ${q.slice(0, 14)}...`, 0);
+        try {
+          const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=1&language=en&format=json`;
+          const res = await fetch(url);
+          if (!res.ok) throw new Error('search error');
+          const data = await res.json();
+          const hit = data?.results?.[0];
+          if (!hit) {
+            showStatusNotice('location not found', 2200);
+            return;
+          }
+          locSearchInput.value = '';
+          selectLocation(hit.latitude, hit.longitude, hit.name);
+        } catch (_) {
+          showStatusNotice('search offline · enter lat,lon', 2500);
+        }
+      });
+
+      document.addEventListener('click', (e) => {
+        if (weather.locMenuOpen && !locMenu.contains(e.target) && !locAlignBtn.contains(e.target)) {
+          setLocMenuOpen(false);
+        }
+      });
+
       window.addEventListener('keydown', (e) => {
-        if (e.key === 'm' || e.key === 'M') toggleMode();
-        if (e.key === 'l' || e.key === 'L') alignToUserLocation();
-        if (activeMode === 'grid') {
+        if (document.activeElement === locSearchInput) {
+          if (e.key === 'Escape') setLocMenuOpen(false);
+          return;
+        }
+        if (e.key === 'Escape' && weather.locMenuOpen) setLocMenuOpen(false);
+        else if (e.key === 'm' || e.key === 'M') toggleMode();
+        else if (e.key === 'l' || e.key === 'L') setLocMenuOpen(!weather.locMenuOpen);
+        else if (e.code === 'Space' && activeMode === 'globe') {
+          e.preventDefault();
+          toggleSimPlay();
+        } else if (activeMode === 'grid') {
           if (e.key === '1') setGridMetric('temp');
           else if (e.key === '2') setGridMetric('rain');
           else if (e.key === '3') setGridMetric('wind');
@@ -2208,6 +2722,11 @@
         ctx.fillRect(0, 0, width, height);
 
         if (activeMode === 'globe') {
+          if (weather.playing) {
+            let next = weather.simFrame + dt * 1.15;
+            if (next >= SIM_FRAME_COUNT - 1) next = 0;
+            applySimFrame(next, 1);
+          }
           renderGlobe(dt);
         } else {
           renderDotGrid(dt);
