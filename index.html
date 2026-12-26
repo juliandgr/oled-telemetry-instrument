@@ -531,8 +531,9 @@
       </div>
     </section>
 
-    <div id="wx-timeline" class="timeline-wrap" aria-label="7-day isobar simulation timeline">
-      <button id="tl-play-btn" type="button" class="tl-play" aria-label="Play or pause 7-day isobar simulation">▶</button>
+    <div id="wx-timeline" class="timeline-wrap" aria-label="7-day weather simulation timeline">
+      <button id="tl-play-btn" type="button" class="tl-play" aria-label="Play or pause 7-day simulation">▶</button>
+      <button id="tl-layer-btn" type="button" class="tl-play" style="width:auto;padding:0 7px;" aria-label="Cycle globe layer between isobars, cloud dots, and both" title="Toggle Isobars / Cloud Dots (C)">ISO</button>
       <input id="tl-slider" type="range" class="tl-slider" min="0" max="27" step="0.05" value="0" aria-label="Scrub 7-day synoptic forecast hour" />
       <span id="tl-label" class="tl-label">+00h · LIVE</span>
     </div>
@@ -639,6 +640,7 @@
       const locAlignBtn = document.getElementById('loc-align-btn');
       const wxTimeline = document.getElementById('wx-timeline');
       const tlPlayBtn = document.getElementById('tl-play-btn');
+      const tlLayerBtn = document.getElementById('tl-layer-btn');
       const tlSlider = document.getElementById('tl-slider');
       const tlLabel = document.getElementById('tl-label');
       const locMenu = document.getElementById('loc-menu');
@@ -738,7 +740,7 @@
       // =========================================================================
       const WX_SIM_LATS = [-72, -48, -24, 0, 24, 48, 72];
       const WX_SIM_LONS = [-165, -135, -105, -75, -45, -15, 15, 45, 75, 105, 135, 165];
-      const WX_CACHE_KEY = 'oled_wx_7d_v1';
+      const WX_CACHE_KEY = 'oled_wx_7d_v2';
       const WX_CACHE_TTL_MS = 60 * 60 * 1000; // 60 min cache to conserve free API quota
       const WX_REFRESH_MS = 60 * 60 * 1000;
       const SIM_FRAME_COUNT = 28; // 7 days * 4 synoptic frames/day (every 6h)
@@ -747,12 +749,13 @@
         live: false,
         syncing: true,
         updatedUtc: '',
-        samples: null,        // Current interpolated [{ x, y, z, wArea, p, t }]
-        frames: null,         // Array of 28 synoptic frames: { timeIso, label, pArr[], tArr[] }
+        samples: null,        // Current interpolated [{ x, y, z, wArea, p, t, c }]
+        frames: null,         // Array of 28 synoptic frames: { timeIso, label, pArr[], tArr[], cArr[] }
         coords: null,         // Static 86 unit-sphere coordinates [{ x, y, z, wArea }]
         simFrame: 0,          // Continuous float [0..27]
         lastBuiltFrame: -1,
         playing: false,
+        globeLayer: 'iso',    // 'iso' | 'cld' | 'both'
         exactPoint: null,     // { lat, lon, tempC, pressure } from debounced 1-point fetch
         pointTimer: null,
         pointAbort: null,
@@ -859,6 +862,20 @@
       }
 
       let cachedIsoVals = null;
+      let cachedCloudVals = null;
+
+      function sampleFallbackCloud(x, y, z) {
+        const p = sampleFallbackPressure(x, y, z);
+        const drift = weather.simFrame * 0.095;
+        const cd = Math.cos(drift), sd = Math.sin(drift);
+        const rx = x * cd - z * sd;
+        const rz = x * sd + z * cd;
+        // Low-pressure cyclonic cloud decks + drifting ITCZ / mid-latitude bands
+        let c = Math.max(0, (1017 - p) * 3.1);
+        c += 26 * Math.exp(-Math.pow(y * 3.2, 2)) * (0.55 + 0.45 * Math.sin(rx * 4.5 + rz * 3.2));
+        c += 22 * Math.sin(rx * 5.2 + y * 4.0) * Math.cos(rz * 4.8 - y * 2.5);
+        return Math.max(0, Math.min(100, c));
+      }
 
       function precomputeFrameIcoPressures() {
         if (!weather.frames || !weather.coords) return;
@@ -892,16 +909,24 @@
         for (let fi = 0; fi < weather.frames.length; fi++) {
           const fr = weather.frames[fi];
           const icoP = new Float32Array(nV);
+          const icoC = new Float32Array(nV);
           const pArr = fr.pArr;
+          const cArr = fr.cArr;
           for (let vi = 0; vi < nV; vi++) {
             const wRow = weights[vi];
             let p = 0;
+            let cld = 0;
             for (let k = 0; k < wRow.idxs.length; k++) {
-              p += pArr[wRow.idxs[k]] * wRow.ws[k];
+              const idx = wRow.idxs[k];
+              const w = wRow.ws[k];
+              p += pArr[idx] * w;
+              if (cArr) cld += cArr[idx] * w;
             }
             icoP[vi] = p || 1013.2;
+            icoC[vi] = cArr ? cld : sampleFallbackCloud(verts[vi][0], verts[vi][1], verts[vi][2]);
           }
           fr.icoP = icoP;
+          fr.icoC = icoC;
         }
       }
 
@@ -919,23 +944,33 @@
           const f1 = weather.frames[i1];
           const coords = weather.coords;
           if (!weather.samples || weather.samples.length !== coords.length) {
-            weather.samples = coords.map((c) => ({ x: c.x, y: c.y, z: c.z, wArea: c.wArea, p: 1013.2, t: 0 }));
+            weather.samples = coords.map((c) => ({ x: c.x, y: c.y, z: c.z, wArea: c.wArea, p: 1013.2, t: 0, c: 0 }));
           }
           for (let i = 0; i < coords.length; i++) {
             weather.samples[i].p = f0.pArr[i] + (f1.pArr[i] - f0.pArr[i]) * alpha;
             weather.samples[i].t = f0.tArr[i] + (f1.tArr[i] - f0.tArr[i]) * alpha;
+            if (f0.cArr && f1.cArr) {
+              weather.samples[i].c = f0.cArr[i] + (f1.cArr[i] - f0.cArr[i]) * alpha;
+            }
           }
           if (f0.icoP && f1.icoP) {
             const nV = f0.icoP.length;
             if (!cachedIsoVals || cachedIsoVals.length !== nV) {
               cachedIsoVals = new Float32Array(nV);
             }
+            if (!cachedCloudVals || cachedCloudVals.length !== nV) {
+              cachedCloudVals = new Float32Array(nV);
+            }
             for (let i = 0; i < nV; i++) {
               cachedIsoVals[i] = f0.icoP[i] + (f1.icoP[i] - f0.icoP[i]) * alpha;
+              if (f0.icoC && f1.icoC) {
+                cachedCloudVals[i] = f0.icoC[i] + (f1.icoC[i] - f0.icoC[i]) * alpha;
+              }
             }
           }
         } else {
           cachedIsoVals = null;
+          cachedCloudVals = null;
         }
 
         weather.lastBuiltFrame = clamped;
@@ -995,7 +1030,7 @@
         try {
           const lats = coords.map((p) => p[0]).join(',');
           const lons = coords.map((p) => p[1]).join(',');
-          const url = `https://api.open-meteo.com/v1/forecast?latitude=${lats}&longitude=${lons}&hourly=pressure_msl,temperature_2m&forecast_days=7&timezone=GMT`;
+          const url = `https://api.open-meteo.com/v1/forecast?latitude=${lats}&longitude=${lons}&hourly=pressure_msl,temperature_2m,cloud_cover&forecast_days=7&timezone=GMT`;
           const res = await fetch(url);
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           const data = await res.json();
@@ -1009,12 +1044,15 @@
             const hIdx = Math.min(refTimes.length - 1, f * 6);
             const pArr = new Array(coords.length);
             const tArr = new Array(coords.length);
+            const cArr = new Array(coords.length);
             for (let i = 0; i < coords.length; i++) {
               const hr = data[i]?.hourly || {};
               const pv = hr.pressure_msl?.[hIdx];
               const tv = hr.temperature_2m?.[hIdx];
+              const cv = hr.cloud_cover?.[hIdx];
               pArr[i] = typeof pv === 'number' ? Number(pv.toFixed(1)) : 1013.2;
               tArr[i] = typeof tv === 'number' ? Number(tv.toFixed(1)) : 0;
+              cArr[i] = typeof cv === 'number' ? Math.round(cv) : 0;
             }
             const iso = refTimes[hIdx] || '';
             frames.push({
@@ -1022,6 +1060,7 @@
               label: formatFrameUtcLabel(iso),
               pArr,
               tArr,
+              cArr,
             });
           }
 
@@ -1727,33 +1766,72 @@
           ctx.stroke();
         }
 
+        const showClouds = weather.globeLayer === 'cld' || weather.globeLayer === 'both';
+        const showIsobars = weather.globeLayer === 'iso' || weather.globeLayer === 'both';
+
+        // 2b. Semi-transparent stipple cloud dots across the geodesic icosphere
+        if (showClouds) {
+          const ico = getGeodesicIcosphere(4);
+          const verts = ico.verts;
+          const Rcld = R * 1.008;
+          const baseDot = Math.max(0.9, Math.min(2.1, globe.zoom * 1.15));
+          const maxAlpha = weather.globeLayer === 'both' ? 0.42 : 0.62;
+
+          for (let i = 0; i < verts.length; i++) {
+            const p = verts[i];
+            const rz = m[6] * p[0] + m[7] * p[1] + m[8] * p[2];
+            if (rz <= 0.04) continue;
+
+            const cc = cachedCloudVals ? cachedCloudVals[i] : sampleFallbackCloud(p[0], p[1], p[2]);
+            if (cc < 14) continue;
+
+            const norm = Math.min(1, (cc - 14) / 86);
+            const rx = m[0] * p[0] + m[1] * p[1] + m[2] * p[2];
+            const ry = m[3] * p[0] + m[4] * p[1] + m[5] * p[2];
+            const sx = cx + rx * Rcld;
+            const sy = cy - ry * Rcld;
+            const limbFade = Math.min(1, (rz - 0.04) / 0.28);
+            const alpha = (0.08 + norm * maxAlpha) * limbFade;
+            const dotR = baseDot * (0.55 + norm * 1.25);
+
+            ctx.fillStyle = norm > 0.55
+              ? `rgba(230, 240, 245, ${alpha.toFixed(3)})`
+              : `rgba(165, 201, 216, ${alpha.toFixed(3)})`;
+            ctx.beginPath();
+            ctx.arc(sx, sy, dotR, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+
         // 3. Continuous real-time pressure isobars (4 hPa intervals, 1px smooth vector lines, no fill)
-        const Rb = R * (1 + Math.sin(timeSec * 0.85) * 0.0018);
-        ctx.setLineDash([]);
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
+        if (showIsobars) {
+          const Rb = R * (1 + Math.sin(timeSec * 0.85) * 0.0018);
+          ctx.setLineDash([]);
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
 
-        // Minor 4 hPa isobars
-        ctx.beginPath();
-        for (let i = 0; i < globe.contours.length; i++) {
-          if (!globe.contours[i].major) {
-            drawFrontHemispherePolyline(globe.contours[i].points, cx, cy, Rb, m);
+          // Minor 4 hPa isobars
+          ctx.beginPath();
+          for (let i = 0; i < globe.contours.length; i++) {
+            if (!globe.contours[i].major) {
+              drawFrontHemispherePolyline(globe.contours[i].points, cx, cy, Rb, m);
+            }
           }
-        }
-        ctx.lineWidth = 0.9;
-        ctx.strokeStyle = 'rgba(230, 240, 245, 0.78)';
-        ctx.stroke();
+          ctx.lineWidth = 0.9;
+          ctx.strokeStyle = 'rgba(230, 240, 245, 0.78)';
+          ctx.stroke();
 
-        // Major 12 hPa reference isobars (988, 1000, 1012, 1024, 1036 hPa)
-        ctx.beginPath();
-        for (let i = 0; i < globe.contours.length; i++) {
-          if (globe.contours[i].major) {
-            drawFrontHemispherePolyline(globe.contours[i].points, cx, cy, Rb, m);
+          // Major 12 hPa reference isobars (988, 1000, 1012, 1024, 1036 hPa)
+          ctx.beginPath();
+          for (let i = 0; i < globe.contours.length; i++) {
+            if (globe.contours[i].major) {
+              drawFrontHemispherePolyline(globe.contours[i].points, cx, cy, Rb, m);
+            }
           }
+          ctx.lineWidth = 1.1;
+          ctx.strokeStyle = 'rgba(230, 240, 245, 0.95)';
+          ctx.stroke();
         }
-        ctx.lineWidth = 1.1;
-        ctx.strokeStyle = 'rgba(230, 240, 245, 0.95)';
-        ctx.stroke();
 
         // Subtle limb attenuation vignette mask
         const limbGrad = ctx.createRadialGradient(cx, cy, R * 0.78, cx, cy, R + 1);
@@ -1770,30 +1848,32 @@
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
 
-        for (let i = 0; i < globe.markers.length; i++) {
-          const mk = globe.markers[i];
-          const rx = m[0] * mk.x + m[1] * mk.y + m[2] * mk.z;
-          const ry = m[3] * mk.x + m[4] * mk.y + m[5] * mk.z;
-          const rz = m[6] * mk.x + m[7] * mk.y + m[8] * mk.z;
+        if (showIsobars) {
+          for (let i = 0; i < globe.markers.length; i++) {
+            const mk = globe.markers[i];
+            const rx = m[0] * mk.x + m[1] * mk.y + m[2] * mk.z;
+            const ry = m[3] * mk.x + m[4] * mk.y + m[5] * mk.z;
+            const rz = m[6] * mk.x + m[7] * mk.y + m[8] * mk.z;
 
-          if (rz <= 0.16) continue;
-          const alpha = Math.min(1, (rz - 0.16) / 0.24);
-          const sx = cx + rx * R;
-          const sy = cy - ry * R;
+            if (rz <= 0.16) continue;
+            const alpha = Math.min(1, (rz - 0.16) / 0.24);
+            const sx = cx + rx * R;
+            const sy = cy - ry * R;
 
-          ctx.fillStyle = COLOR_BG;
-          ctx.beginPath();
-          ctx.arc(sx, sy, 8.5, 0, Math.PI * 2);
-          ctx.fill();
+            ctx.fillStyle = COLOR_BG;
+            ctx.beginPath();
+            ctx.arc(sx, sy, 8.5, 0, Math.PI * 2);
+            ctx.fill();
 
-          ctx.font = `500 10px ${MONO_FONT}`;
-          ctx.fillStyle = `rgba(230, 240, 245, ${alpha.toFixed(3)})`;
-          ctx.fillText(mk.type, sx, sy);
+            ctx.font = `500 10px ${MONO_FONT}`;
+            ctx.fillStyle = `rgba(230, 240, 245, ${alpha.toFixed(3)})`;
+            ctx.fillText(mk.type, sx, sy);
 
-          if (weather.live && typeof mk.val === 'number') {
-            ctx.font = `400 8px ${MONO_FONT}`;
-            ctx.fillStyle = `rgba(165, 201, 216, ${(alpha * 0.78).toFixed(3)})`;
-            ctx.fillText(String(Math.round(mk.val)), sx, sy + 11.5);
+            if (weather.live && typeof mk.val === 'number') {
+              ctx.font = `400 8px ${MONO_FONT}`;
+              ctx.fillStyle = `rgba(165, 201, 216, ${(alpha * 0.78).toFixed(3)})`;
+              ctx.fillText(String(Math.round(mk.val)), sx, sy + 11.5);
+            }
           }
         }
 
@@ -2440,7 +2520,16 @@
         );
       }
 
+      function cycleGlobeLayer() {
+        const order = ['iso', 'cld', 'both'];
+        const next = order[(order.indexOf(weather.globeLayer) + 1) % order.length];
+        weather.globeLayer = next;
+        tlLayerBtn.textContent = next === 'iso' ? 'ISO' : next === 'cld' ? 'CLD' : 'ISO+CLD';
+        tlLayerBtn.classList.toggle('playing', next !== 'iso');
+      }
+
       tlPlayBtn.addEventListener('click', toggleSimPlay);
+      tlLayerBtn.addEventListener('click', cycleGlobeLayer);
       tlSlider.addEventListener('input', () => {
         if (weather.playing) toggleSimPlay();
         applySimFrame(parseFloat(tlSlider.value), 1);
@@ -2513,6 +2602,7 @@
         if (e.key === 'Escape' && weather.locMenuOpen) setLocMenuOpen(false);
         else if (e.key === 'm' || e.key === 'M') toggleMode();
         else if (e.key === 'l' || e.key === 'L') setLocMenuOpen(!weather.locMenuOpen);
+        else if ((e.key === 'c' || e.key === 'C') && activeMode === 'globe') cycleGlobeLayer();
         else if (e.code === 'Space' && activeMode === 'globe') {
           e.preventDefault();
           toggleSimPlay();
