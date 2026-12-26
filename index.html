@@ -1,0 +1,1414 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>OLED Telemetry Instrument // Topographic &amp; Modular Array</title>
+  <meta name="description" content="Embedded scientific instrument and retro-futurist OLED telemetry interface featuring an interactive 3D topographic wireframe globe and an organic connected metaball dot-grid." />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23000'/%3E%3Ccircle cx='8' cy='8' r='5.5' fill='none' stroke='%23A5C9D8' stroke-width='1'/%3E%3Ccircle cx='8' cy='8' r='2' fill='%23E6F0F5'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background-color: #000000;
+      color: #E6F0F5;
+      font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: 0.06em;
+      overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    .instrument-shell {
+      position: relative;
+      width: 100vw;
+      height: 100dvh;
+      background: #000000;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* Main OLED viewport area above the terminal status bar */
+    .viewport {
+      position: relative;
+      flex: 1 1 auto;
+      width: 100%;
+      min-height: 0;
+      background: #000000;
+    }
+
+    #oled-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      touch-action: none;
+      cursor: grab;
+    }
+
+    #oled-canvas.dragging {
+      cursor: grabbing;
+    }
+
+    #oled-canvas.mode-grid {
+      cursor: crosshair;
+    }
+
+    /* Absolute perimeter HUD overlay */
+    .hud-layer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 10;
+    }
+
+    .hud-readout {
+      position: absolute;
+      font-size: 10px;
+      line-height: 1;
+      font-weight: 400;
+      color: #E6F0F5;
+      letter-spacing: 0.06em;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .hud-tl { top: 16px; left: 16px; }
+    .hud-tr { top: 16px; right: 16px; text-align: right; }
+    .hud-bl { bottom: 12px; left: 16px; }
+    .hud-br { bottom: 12px; right: 16px; text-align: right; }
+
+    .hud-cardinal {
+      position: absolute;
+      font-size: 10px;
+      line-height: 1;
+      font-weight: 400;
+      color: #E6F0F5;
+      letter-spacing: 0.06em;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .hud-n {
+      top: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .hud-s {
+      bottom: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      flex-direction: column-reverse;
+      gap: 4px;
+    }
+
+    .hud-w {
+      top: 50%;
+      left: 16px;
+      transform: translateY(-50%);
+      flex-direction: row;
+      gap: 5px;
+    }
+
+    .hud-e {
+      top: 50%;
+      right: 16px;
+      transform: translateY(-50%);
+      flex-direction: row-reverse;
+      gap: 5px;
+    }
+
+    .tick-v {
+      width: 1px;
+      height: 4px;
+      background: rgba(230, 240, 245, 0.25);
+    }
+
+    .tick-h {
+      width: 4px;
+      height: 1px;
+      background: rgba(230, 240, 245, 0.25);
+    }
+
+    /* Solid Terminal Status Bar (26px height, 16px side margins) */
+    .status-bar-wrap {
+      flex: 0 0 auto;
+      padding: 0 16px 14px 16px;
+      background: #000000;
+      z-index: 20;
+    }
+
+    .status-bar {
+      appearance: none;
+      -webkit-appearance: none;
+      border: none;
+      border-radius: 0;
+      width: 100%;
+      height: 26px;
+      background: #A5C9D8;
+      color: #000000;
+      font-family: inherit;
+      font-size: 11px;
+      line-height: 26px;
+      font-weight: 500;
+      letter-spacing: 0.06em;
+      font-variant-numeric: tabular-nums;
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      padding: 0 10px;
+      cursor: pointer;
+      outline: none;
+      transition: background-color 80ms linear;
+    }
+
+    .status-bar:hover {
+      background: #E6F0F5;
+    }
+
+    .status-bar:active,
+    .status-bar.flash {
+      background: #E6F0F5;
+    }
+
+    .status-bar:focus-visible {
+      outline: 1px solid #E6F0F5;
+      outline-offset: 2px;
+    }
+
+    .status-meta-left {
+      justify-self: start;
+      font-size: 9px;
+      color: rgba(0, 0, 0, 0.62);
+      letter-spacing: 0.06em;
+    }
+
+    .status-center {
+      justify-self: center;
+      font-size: 11px;
+      color: #000000;
+      white-space: nowrap;
+    }
+
+    .status-meta-right {
+      justify-self: end;
+      font-size: 9px;
+      color: rgba(0, 0, 0, 0.62);
+      letter-spacing: 0.06em;
+    }
+
+    @media (max-width: 420px) {
+      .status-meta-left,
+      .status-meta-right {
+        display: none;
+      }
+      .status-bar {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="instrument-shell" aria-label="Embedded Scientific Telemetry Instrument">
+    <section class="viewport">
+      <canvas id="oled-canvas" aria-label="Telemetry visualization canvas"></canvas>
+
+      <div class="hud-layer" aria-live="off">
+        <div id="hud-celsius" class="hud-readout hud-tl">-62.1°C</div>
+        <div id="hud-fahrenheit" class="hud-readout hud-tr">-79.7°F</div>
+        <div id="hud-lat" class="hud-readout hud-bl">35°59'28.9"S</div>
+        <div id="hud-lon" class="hud-readout hud-br">59°18'5.6"W</div>
+
+        <div class="hud-cardinal hud-n"><span>N</span><span class="tick-v"></span></div>
+        <div class="hud-cardinal hud-s"><span>S</span><span class="tick-v"></span></div>
+        <div class="hud-cardinal hud-w"><span>W</span><span class="tick-h"></span></div>
+        <div class="hud-cardinal hud-e"><span>E</span><span class="tick-h"></span></div>
+      </div>
+    </section>
+
+    <footer class="status-bar-wrap">
+      <button
+        id="mode-toggle-bar"
+        type="button"
+        class="status-bar"
+        aria-label="Toggle visualization mode between Topographic Wireframe Globe and Organic Connected Dot-Grid"
+      >
+        <span id="status-left" class="status-meta-left">M01:TOPO</span>
+        <span id="status-text" class="status-center">nfc module connected</span>
+        <span id="status-right" class="status-meta-right">[GRID]</span>
+      </button>
+    </footer>
+  </main>
+
+  <script>
+    (() => {
+      'use strict';
+
+      // =========================================================================
+      // PALETTE CONSTANTS (STRICT OLED SPECIFICATION)
+      // =========================================================================
+      const COLOR_BG = '#000000';
+      const COLOR_PRIMARY = '#E6F0F5';
+      const COLOR_GRID = 'rgba(230, 240, 245, 0.25)';
+      const COLOR_ICE = '#A5C9D8';
+      const COLOR_SLATE = '#415A66';
+      const COLOR_ORANGE = '#D94E1F';
+      const MONO_FONT = "'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace";
+
+      // =========================================================================
+      // DOM REFERENCES
+      // =========================================================================
+      const canvas = document.getElementById('oled-canvas');
+      const ctx = canvas.getContext('2d', { alpha: false });
+      const hudCelsius = document.getElementById('hud-celsius');
+      const hudFahrenheit = document.getElementById('hud-fahrenheit');
+      const hudLat = document.getElementById('hud-lat');
+      const hudLon = document.getElementById('hud-lon');
+      const statusBar = document.getElementById('mode-toggle-bar');
+      const statusLeft = document.getElementById('status-left');
+      const statusText = document.getElementById('status-text');
+      const statusRight = document.getElementById('status-right');
+
+      // =========================================================================
+      // INSTRUMENT STATE
+      // =========================================================================
+      let activeMode = 'globe'; // 'globe' | 'grid'
+      let width = 0;
+      let height = 0;
+      let dpr = 1;
+      let hasUserRotated = false;
+      let timeSec = 0;
+      let lastTs = performance.now();
+
+      // Exact initial geographic coordinates: 35°59'28.9"S, 59°18'5.6"W
+      const INIT_LAT_DEG = -(35 + 59 / 60 + 28.9 / 3600);
+      const INIT_LON_DEG = -(59 + 18 / 60 + 5.6 / 3600);
+      const DEG2RAD = Math.PI / 180;
+      const RAD2DEG = 180 / Math.PI;
+
+      // =========================================================================
+      // 3x3 ROTATION MATRIX MATH (ZERO GIMBAL LOCK)
+      // =========================================================================
+      function mat3Identity() {
+        return [1, 0, 0, 0, 1, 0, 0, 0, 1];
+      }
+
+      function mat3Mul(a, b) {
+        return [
+          a[0] * b[0] + a[1] * b[3] + a[2] * b[6],
+          a[0] * b[1] + a[1] * b[4] + a[2] * b[7],
+          a[0] * b[2] + a[1] * b[5] + a[2] * b[8],
+          a[3] * b[0] + a[4] * b[3] + a[5] * b[6],
+          a[3] * b[1] + a[4] * b[4] + a[5] * b[7],
+          a[3] * b[2] + a[4] * b[5] + a[5] * b[8],
+          a[6] * b[0] + a[7] * b[3] + a[8] * b[6],
+          a[6] * b[1] + a[7] * b[4] + a[8] * b[7],
+          a[6] * b[2] + a[7] * b[5] + a[8] * b[8],
+        ];
+      }
+
+      function mat3RotX(rad) {
+        const c = Math.cos(rad);
+        const s = Math.sin(rad);
+        return [1, 0, 0, 0, c, -s, 0, s, c];
+      }
+
+      function mat3RotY(rad) {
+        const c = Math.cos(rad);
+        const s = Math.sin(rad);
+        return [c, 0, s, 0, 1, 0, -s, 0, c];
+      }
+
+      function mat3Orthonormalize(m) {
+        // Gram-Schmidt on rows
+        let r0x = m[0], r0y = m[1], r0z = m[2];
+        const l0 = Math.hypot(r0x, r0y, r0z) || 1;
+        r0x /= l0; r0y /= l0; r0z /= l0;
+
+        let r1x = m[3], r1y = m[4], r1z = m[5];
+        const d01 = r0x * r1x + r0y * r1y + r0z * r1z;
+        r1x -= d01 * r0x; r1y -= d01 * r0y; r1z -= d01 * r0z;
+        const l1 = Math.hypot(r1x, r1y, r1z) || 1;
+        r1x /= l1; r1y /= l1; r1z /= l1;
+
+        const r2x = r0y * r1z - r0z * r1y;
+        const r2y = r0z * r1x - r0x * r1z;
+        const r2z = r0x * r1y - r0y * r1x;
+
+        m[0] = r0x; m[1] = r0y; m[2] = r0z;
+        m[3] = r1x; m[4] = r1y; m[5] = r1z;
+        m[6] = r2x; m[7] = r2y; m[8] = r2z;
+      }
+
+      function latLonToVec3(latRad, lonRad) {
+        const cl = Math.cos(latRad);
+        return [cl * Math.sin(lonRad), Math.sin(latRad), cl * Math.cos(lonRad)];
+      }
+
+      function createInitialRotation() {
+        const lat = INIT_LAT_DEG * DEG2RAD;
+        const lon = INIT_LON_DEG * DEG2RAD;
+        // Places (INIT_LAT_DEG, INIT_LON_DEG) directly at viewer center (0, 0, 1)
+        return mat3Mul(mat3RotX(lat), mat3RotY(-lon));
+      }
+
+      // =========================================================================
+      // MODE 1: TOPOGRAPHIC WIREFRAME GLOBE + SPHERICAL MARCHING SQUARES ISOBARS
+      // =========================================================================
+      const globe = {
+        rot: createInitialRotation(),
+        velX: 0,
+        velY: 0,
+        dragging: false,
+        lastX: 0,
+        lastY: 0,
+        meridians: [],
+        parallels: [],
+        contours: [],
+        markers: [],
+        initFieldVal: 0,
+      };
+
+      // Synoptic atmospheric pressure / magnetic field centers on unit sphere
+      const fieldSeeds = [
+        { type: 'H', lat: -18, lon: -78, amp: 1.18, sig: 0.48 },
+        { type: 'L', lat: -48, lon: -36, amp: -1.24, sig: 0.45 },
+        { type: 'H', lat: 24, lon: -24, amp: 1.04, sig: 0.48 },
+        { type: 'L', lat: 30, lon: 68, amp: -1.16, sig: 0.47 },
+        { type: 'H', lat: -14, lon: 132, amp: 1.22, sig: 0.50 },
+        { type: 'L', lat: 46, lon: -136, amp: -1.10, sig: 0.46 },
+        { type: 'H', lat: -56, lon: 74, amp: 0.96, sig: 0.44 },
+      ].map((s) => {
+        const v = latLonToVec3(s.lat * DEG2RAD, s.lon * DEG2RAD);
+        return { ...s, x: v[0], y: v[1], z: v[2] };
+      });
+
+      function sampleSphericalField(x, y, z) {
+        let v = 0;
+        for (let i = 0; i < fieldSeeds.length; i++) {
+          const c = fieldSeeds[i];
+          const dx = x - c.x;
+          const dy = y - c.y;
+          const dz = z - c.z;
+          const d2 = dx * dx + dy * dy + dz * dz;
+          v += c.amp * Math.exp(-d2 / (2 * c.sig * c.sig));
+        }
+        // Seamless Cartesian Rossby-wave undulations (no pole or seam artifacts)
+        v += 0.17 * Math.sin(3.1 * x + 1.9 * y) * Math.cos(2.3 * z - 1.2 * x);
+        v += 0.11 * Math.cos(2.7 * y - 2.8 * z + 0.8 * x);
+        v += 0.06 * Math.sin(4.4 * x * z - 3.0 * y);
+        return v;
+      }
+
+      function refineMarkerExtrema() {
+        const markers = [];
+        const eps = 0.015;
+        for (let i = 0; i < fieldSeeds.length; i++) {
+          const seed = fieldSeeds[i];
+          let x = seed.x, y = seed.y, z = seed.z;
+          const sign = seed.type === 'H' ? 1 : -1;
+          for (let step = 0; step < 30; step++) {
+            const fx = (sampleSphericalField(x + eps, y, z) - sampleSphericalField(x - eps, y, z)) / (2 * eps);
+            const fy = (sampleSphericalField(x, y + eps, z) - sampleSphericalField(x, y - eps, z)) / (2 * eps);
+            const fz = (sampleSphericalField(x, y, z + eps) - sampleSphericalField(x, y, z - eps)) / (2 * eps);
+            // Project gradient onto sphere tangent plane
+            const dot = fx * x + fy * y + fz * z;
+            const tx = fx - dot * x;
+            const ty = fy - dot * y;
+            const tz = fz - dot * z;
+            x += sign * 0.03 * tx;
+            y += sign * 0.03 * ty;
+            z += sign * 0.03 * tz;
+            const len = Math.hypot(x, y, z) || 1;
+            x /= len; y /= len; z /= len;
+          }
+          markers.push({ type: seed.type, x, y, z });
+        }
+        return markers;
+      }
+
+      function buildGraticule() {
+        const meridians = [];
+        const parallels = [];
+        const merCount = 18; // every 20 deg
+        const merSteps = 64;
+        for (let m = 0; m < merCount; m++) {
+          const lon = (m / merCount) * Math.PI * 2 - Math.PI;
+          const pts = [];
+          for (let s = 0; s <= merSteps; s++) {
+            const lat = (-82 + (s / merSteps) * 164) * DEG2RAD;
+            pts.push(latLonToVec3(lat, lon));
+          }
+          meridians.push(pts);
+        }
+
+        const parLats = [-60, -40, -20, 0, 20, 40, 60];
+        const parSteps = 96;
+        for (let p = 0; p < parLats.length; p++) {
+          const lat = parLats[p] * DEG2RAD;
+          const pts = [];
+          for (let s = 0; s <= parSteps; s++) {
+            const lon = (s / parSteps) * Math.PI * 2 - Math.PI;
+            pts.push(latLonToVec3(lat, lon));
+          }
+          parallels.push(pts);
+        }
+        globe.meridians = meridians;
+        globe.parallels = parallels;
+      }
+
+      function buildSphericalIsobars() {
+        const nLat = 68;
+        const nLon = 136;
+        const latMin = -86 * DEG2RAD;
+        const latMax = 86 * DEG2RAD;
+
+        // Precompute scalar values and 3D positions on (lat, lon) grid
+        const vals = new Float32Array((nLat + 1) * nLon);
+        const posX = new Float32Array((nLat + 1) * nLon);
+        const posY = new Float32Array((nLat + 1) * nLon);
+        const posZ = new Float32Array((nLat + 1) * nLon);
+
+        for (let i = 0; i <= nLat; i++) {
+          const lat = latMin + (i / nLat) * (latMax - latMin);
+          const cl = Math.cos(lat);
+          const sl = Math.sin(lat);
+          for (let j = 0; j < nLon; j++) {
+            const lon = (j / nLon) * Math.PI * 2 - Math.PI;
+            const x = cl * Math.sin(lon);
+            const y = sl;
+            const z = cl * Math.cos(lon);
+            const idx = i * nLon + j;
+            posX[idx] = x;
+            posY[idx] = y;
+            posZ[idx] = z;
+            vals[idx] = sampleSphericalField(x, y, z);
+          }
+        }
+
+        // Marching squares lookup table (edges: 0=bottom, 1=right, 2=top, 3=left)
+        const MS_TABLE = [
+          [],
+          [[3, 0]],
+          [[0, 1]],
+          [[3, 1]],
+          [[1, 2]],
+          [[3, 2], [0, 1]],
+          [[0, 2]],
+          [[3, 2]],
+          [[2, 3]],
+          [[0, 2]],
+          [[0, 3], [1, 2]],
+          [[1, 2]],
+          [[1, 3]],
+          [[0, 1]],
+          [[0, 3]],
+          [],
+        ];
+
+        const levels = [-1.04, -0.84, -0.64, -0.44, -0.24, -0.04, 0.16, 0.36, 0.56, 0.76, 0.96];
+        const allPolylines = [];
+
+        function edgeKey(i, j, edge) {
+          const jn = (j + 1) % nLon;
+          if (edge === 0) return `H:${i}:${j}`;
+          if (edge === 2) return `H:${i + 1}:${j}`;
+          if (edge === 3) return `V:${i}:${j}`;
+          return `V:${i}:${jn}`;
+        }
+
+        function edgePoint(i, j, edge, iso) {
+          const jn = (j + 1) % nLon;
+          let a, b;
+          if (edge === 0) {
+            a = i * nLon + j;
+            b = i * nLon + jn;
+          } else if (edge === 1) {
+            a = i * nLon + jn;
+            b = (i + 1) * nLon + jn;
+          } else if (edge === 2) {
+            a = (i + 1) * nLon + j;
+            b = (i + 1) * nLon + jn;
+          } else {
+            a = i * nLon + j;
+            b = (i + 1) * nLon + j;
+          }
+          const va = vals[a];
+          const vb = vals[b];
+          const denom = vb - va;
+          const t = Math.abs(denom) < 1e-6 ? 0.5 : Math.max(0, Math.min(1, (iso - va) / denom));
+          let x = posX[a] + t * (posX[b] - posX[a]);
+          let y = posY[a] + t * (posY[b] - posY[a]);
+          let z = posZ[a] + t * (posZ[b] - posZ[a]);
+          const len = Math.hypot(x, y, z) || 1;
+          return [x / len, y / len, z / len];
+        }
+
+        for (let l = 0; l < levels.length; l++) {
+          const iso = levels[l];
+          const adj = new Map();
+          const pts = new Map();
+
+          for (let i = 0; i < nLat; i++) {
+            for (let j = 0; j < nLon; j++) {
+              const jn = (j + 1) % nLon;
+              const v0 = vals[i * nLon + j];
+              const v1 = vals[i * nLon + jn];
+              const v2 = vals[(i + 1) * nLon + jn];
+              const v3 = vals[(i + 1) * nLon + j];
+
+              let mask = 0;
+              if (v0 >= iso) mask |= 1;
+              if (v1 >= iso) mask |= 2;
+              if (v2 >= iso) mask |= 4;
+              if (v3 >= iso) mask |= 8;
+
+              const segs = MS_TABLE[mask];
+              if (!segs.length) continue;
+
+              for (let s = 0; s < segs.length; s++) {
+                const eA = segs[s][0];
+                const eB = segs[s][1];
+                const kA = edgeKey(i, j, eA);
+                const kB = edgeKey(i, j, eB);
+                if (!pts.has(kA)) pts.set(kA, edgePoint(i, j, eA, iso));
+                if (!pts.has(kB)) pts.set(kB, edgePoint(i, j, eB, iso));
+                if (!adj.has(kA)) adj.set(kA, []);
+                if (!adj.has(kB)) adj.set(kB, []);
+                adj.get(kA).push(kB);
+                adj.get(kB).push(kA);
+              }
+            }
+          }
+
+          // Stitch edge graph into continuous polylines
+          const visitedEdge = new Set();
+          function pairId(a, b) {
+            return a < b ? `${a}|${b}` : `${b}|${a}`;
+          }
+
+          for (const [startKey, neighbors] of adj.entries()) {
+            for (let n = 0; n < neighbors.length; n++) {
+              const nextKey = neighbors[n];
+              const pid = pairId(startKey, nextKey);
+              if (visitedEdge.has(pid)) continue;
+
+              const chain = [startKey, nextKey];
+              visitedEdge.add(pid);
+
+              // Walk forward
+              let curr = nextKey;
+              while (true) {
+                const nb = adj.get(curr) || [];
+                let found = null;
+                for (let k = 0; k < nb.length; k++) {
+                  const cand = nb[k];
+                  const id = pairId(curr, cand);
+                  if (!visitedEdge.has(id)) {
+                    visitedEdge.add(id);
+                    found = cand;
+                    break;
+                  }
+                }
+                if (!found) break;
+                chain.push(found);
+                curr = found;
+                if (curr === startKey) break;
+              }
+
+              // Walk backward from startKey if open chain
+              if (chain[chain.length - 1] !== startKey) {
+                curr = startKey;
+                while (true) {
+                  const nb = adj.get(curr) || [];
+                  let found = null;
+                  for (let k = 0; k < nb.length; k++) {
+                    const cand = nb[k];
+                    const id = pairId(curr, cand);
+                    if (!visitedEdge.has(id)) {
+                      visitedEdge.add(id);
+                      found = cand;
+                      break;
+                    }
+                  }
+                  if (!found) break;
+                  chain.unshift(found);
+                  curr = found;
+                }
+              }
+
+              if (chain.length < 4) continue;
+              const isClosed = chain[0] === chain[chain.length - 1];
+              let poly = chain.map((k) => pts.get(k));
+
+              // One pass of spherical Chaikin smoothing for clean vector flow
+              poly = smoothSphericalPolyline(poly, isClosed);
+              allPolylines.push({ points: poly, closed: isClosed, level: iso });
+            }
+          }
+        }
+
+        globe.contours = allPolylines;
+        globe.markers = refineMarkerExtrema();
+
+        const initVec = latLonToVec3(INIT_LAT_DEG * DEG2RAD, INIT_LON_DEG * DEG2RAD);
+        globe.initFieldVal = sampleSphericalField(initVec[0], initVec[1], initVec[2]);
+      }
+
+      function smoothSphericalPolyline(pts, closed) {
+        const n = closed ? pts.length - 1 : pts.length;
+        if (n < 3) return pts;
+        const out = [];
+        for (let i = 0; i < n; i++) {
+          const prev = pts[(i - 1 + n) % n];
+          const curr = pts[i];
+          const next = pts[(i + 1) % n];
+          if (!closed && (i === 0 || i === n - 1)) {
+            out.push(curr);
+            continue;
+          }
+          let x = 0.2 * prev[0] + 0.6 * curr[0] + 0.2 * next[0];
+          let y = 0.2 * prev[1] + 0.6 * curr[1] + 0.2 * next[1];
+          let z = 0.2 * prev[2] + 0.6 * curr[2] + 0.2 * next[2];
+          const len = Math.hypot(x, y, z) || 1;
+          out.push([x / len, y / len, z / len]);
+        }
+        if (closed) out.push(out[0]);
+        return out;
+      }
+
+      function formatDMS(degVal, posChar, negChar) {
+        const hemi = degVal >= 0 ? posChar : negChar;
+        const abs = Math.abs(degVal);
+        let d = Math.floor(abs);
+        const minFloat = (abs - d) * 60;
+        let m = Math.floor(minFloat);
+        let s = (minFloat - m) * 60;
+        if (s >= 59.95) {
+          s = 0;
+          m += 1;
+          if (m >= 60) {
+            m = 0;
+            d += 1;
+          }
+        }
+        const mStr = String(m).padStart(2, '0');
+        const sStr = s.toFixed(1);
+        return `${d}°${mStr}'${sStr}"${hemi}`;
+      }
+
+      function updateTelemetryHUD() {
+        if (!hasUserRotated) {
+          hudCelsius.textContent = '-62.1°C';
+          hudFahrenheit.textContent = '-79.7°F';
+          hudLat.textContent = "35°59'28.9\"S";
+          hudLon.textContent = "59°18'5.6\"W";
+          return;
+        }
+        // Center local vector facing the viewer is row 2 of rot matrix
+        const vx = globe.rot[6];
+        const vy = globe.rot[7];
+        const vz = globe.rot[8];
+        const latRad = Math.asin(Math.max(-1, Math.min(1, vy)));
+        const lonRad = Math.atan2(vx, vz);
+        const latDeg = latRad * RAD2DEG;
+        const lonDeg = lonRad * RAD2DEG;
+
+        const fieldVal = sampleSphericalField(vx, vy, vz);
+        const tempC = -62.1 + (fieldVal - globe.initFieldVal) * 14.5 + (Math.abs(latDeg) - Math.abs(INIT_LAT_DEG)) * -0.18;
+        const tempF = (tempC * 9) / 5 + 32;
+
+        hudCelsius.textContent = `${tempC.toFixed(1)}°C`;
+        hudFahrenheit.textContent = `${tempF.toFixed(1)}°F`;
+        hudLat.textContent = formatDMS(latDeg, 'N', 'S');
+        hudLon.textContent = formatDMS(lonDeg, 'E', 'W');
+      }
+
+      function drawFrontHemispherePolyline(pts, cx, cy, R, m) {
+        let drawing = false;
+        let prevX = 0, prevY = 0, prevZ = -1;
+
+        for (let i = 0; i < pts.length; i++) {
+          const p = pts[i];
+          const rx = m[0] * p[0] + m[1] * p[1] + m[2] * p[2];
+          const ry = m[3] * p[0] + m[4] * p[1] + m[5] * p[2];
+          const rz = m[6] * p[0] + m[7] * p[1] + m[8] * p[2];
+
+          if (i > 0) {
+            if (prevZ >= 0 && rz >= 0) {
+              if (!drawing) {
+                ctx.moveTo(cx + prevX * R, cy - prevY * R);
+                drawing = true;
+              }
+              ctx.lineTo(cx + rx * R, cy - ry * R);
+            } else if (prevZ >= 0 && rz < 0) {
+              const t = prevZ / (prevZ - rz);
+              let hx = prevX + t * (rx - prevX);
+              let hy = prevY + t * (ry - prevY);
+              const hl = Math.hypot(hx, hy) || 1;
+              hx /= hl; hy /= hl;
+              if (!drawing) ctx.moveTo(cx + prevX * R, cy - prevY * R);
+              ctx.lineTo(cx + hx * R, cy - hy * R);
+              drawing = false;
+            } else if (prevZ < 0 && rz >= 0) {
+              const t = -prevZ / (rz - prevZ);
+              let hx = prevX + t * (rx - prevX);
+              let hy = prevY + t * (ry - prevY);
+              const hl = Math.hypot(hx, hy) || 1;
+              hx /= hl; hy /= hl;
+              ctx.moveTo(cx + hx * R, cy - hy * R);
+              ctx.lineTo(cx + rx * R, cy - ry * R);
+              drawing = true;
+            } else {
+              drawing = false;
+            }
+          }
+          prevX = rx; prevY = ry; prevZ = rz;
+        }
+      }
+
+      function renderGlobe(dt) {
+        // Apply rotational inertia
+        if (!globe.dragging) {
+          if (Math.abs(globe.velX) > 1e-5 || Math.abs(globe.velY) > 1e-5) {
+            const stepM = mat3Mul(mat3RotX(globe.velY), mat3RotY(globe.velX));
+            globe.rot = mat3Mul(stepM, globe.rot);
+            mat3Orthonormalize(globe.rot);
+            const decay = Math.pow(0.93, dt * 60);
+            globe.velX *= decay;
+            globe.velY *= decay;
+            updateTelemetryHUD();
+          }
+        }
+
+        const cx = width * 0.5;
+        const cy = height * 0.5;
+        const minDim = Math.min(width, height);
+        const R = Math.max(76, minDim * 0.375);
+        const m = globe.rot;
+
+        // 1. Spherical dotted graticule (stroke-dasharray: 1 4)
+        ctx.save();
+        ctx.beginPath();
+        for (let i = 0; i < globe.meridians.length; i++) {
+          drawFrontHemispherePolyline(globe.meridians[i], cx, cy, R, m);
+        }
+        for (let i = 0; i < globe.parallels.length; i++) {
+          drawFrontHemispherePolyline(globe.parallels[i], cx, cy, R, m);
+        }
+        ctx.setLineDash([1, 4]);
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = COLOR_GRID;
+        ctx.stroke();
+
+        // Outer silhouette ring (crisp dotted limb)
+        ctx.beginPath();
+        ctx.arc(cx, cy, R, 0, Math.PI * 2);
+        ctx.setLineDash([1, 4]);
+        ctx.strokeStyle = 'rgba(230, 240, 245, 0.32)';
+        ctx.stroke();
+        ctx.restore();
+
+        // 2. Continuous topographic isobars (1px smooth vector lines, no fill)
+        // Subtle atmospheric breathing scale around radius (±0.25%)
+        const breath = 1 + Math.sin(timeSec * 0.85) * 0.002;
+        const Rb = R * breath;
+
+        ctx.save();
+        ctx.setLineDash([]);
+        ctx.lineWidth = 1;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
+        // Clip cleanly to sphere disk
+        ctx.beginPath();
+        ctx.arc(cx, cy, R + 0.5, 0, Math.PI * 2);
+        ctx.clip();
+
+        // Draw isobars in two subtle depth bands for tactile spherical curvature
+        ctx.beginPath();
+        for (let i = 0; i < globe.contours.length; i++) {
+          drawFrontHemispherePolyline(globe.contours[i].points, cx, cy, Rb, m);
+        }
+        ctx.strokeStyle = 'rgba(230, 240, 245, 0.90)';
+        ctx.stroke();
+
+        // Subtle limb attenuation vignette mask (pure radial black ring right at horizon edge)
+        const limbGrad = ctx.createRadialGradient(cx, cy, R * 0.78, cx, cy, R + 1);
+        limbGrad.addColorStop(0, 'rgba(0, 0, 0, 0)');
+        limbGrad.addColorStop(1, 'rgba(0, 0, 0, 0.52)');
+        ctx.fillStyle = limbGrad;
+        ctx.beginPath();
+        ctx.arc(cx, cy, R + 1, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        // 3. Floating H and L synoptic pressure markers inside the globe
+        ctx.save();
+        ctx.font = `500 10px ${MONO_FONT}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        for (let i = 0; i < globe.markers.length; i++) {
+          const mk = globe.markers[i];
+          const rx = m[0] * mk.x + m[1] * mk.y + m[2] * mk.z;
+          const ry = m[3] * mk.x + m[4] * mk.y + m[5] * mk.z;
+          const rz = m[6] * mk.x + m[7] * mk.y + m[8] * mk.z;
+
+          if (rz <= 0.14) continue;
+          const alpha = Math.min(1, (rz - 0.14) / 0.24);
+          const sx = cx + rx * R;
+          const sy = cy - ry * R;
+
+          // Pure black OLED knockout so glyph stays razor-legible over contours
+          ctx.fillStyle = COLOR_BG;
+          ctx.beginPath();
+          ctx.arc(sx, sy, 8, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = `rgba(230, 240, 245, ${alpha.toFixed(3)})`;
+          ctx.fillText(mk.type, sx, sy + 0.5);
+        }
+        ctx.restore();
+      }
+
+      // =========================================================================
+      // MODE 2: ORGANIC CONNECTED DOT-GRID (METABALLS)
+      // =========================================================================
+      const GRID_N = 8;
+
+      // Curated initial 8x8 modular hardware topology:
+      // 0 = empty calibration slot, 1 = Ice Blue (#A5C9D8), 2 = Slate Blue (#415A66)
+      // Isolated active nodes (0 same-group neighbors) render automatically in Burnt Orange (#D94E1F)
+      const INITIAL_TOPOLOGY = [
+        [0, 1, 1, 0, 0, 2, 2, 0],
+        [1, 1, 0, 2, 0, 0, 2, 1],
+        [0, 1, 0, 0, 1, 1, 2, 0],
+        [2, 0, 1, 1, 1, 0, 0, 1],
+        [2, 2, 0, 1, 0, 2, 2, 0],
+        [0, 2, 2, 0, 1, 2, 0, 2],
+        [1, 0, 2, 0, 1, 1, 0, 0],
+        [0, 0, 0, 1, 1, 0, 2, 2],
+      ];
+
+      const grid = {
+        cells: [],
+        hEdges: [], // GRID_N x (GRID_N - 1) continuous bridge strengths [0..1]
+        vEdges: [], // (GRID_N - 1) x GRID_N continuous bridge strengths [0..1]
+        pointerX: -9999,
+        pointerY: -9999,
+        pointerActive: false,
+        ripples: [], // { r, c, t }
+        metrics: { startX: 0, startY: 0, pitch: 32, baseR: 10 },
+      };
+
+      function initDotGrid() {
+        grid.cells = [];
+        for (let r = 0; r < GRID_N; r++) {
+          const row = [];
+          for (let c = 0; c < GRID_N; c++) {
+            const group = INITIAL_TOPOLOGY[r][c];
+            row.push({
+              group,
+              scale: group > 0 ? 1 : 0,
+              phase: r * 0.55 + c * 0.72 + ((r * 7 + c * 13) % 5) * 0.25,
+              dx: 0,
+              dy: 0,
+            });
+          }
+          grid.cells.push(row);
+        }
+
+        grid.hEdges = [];
+        for (let r = 0; r < GRID_N; r++) {
+          const row = [];
+          for (let c = 0; c < GRID_N - 1; c++) {
+            const g1 = grid.cells[r][c].group;
+            const g2 = grid.cells[r][c + 1].group;
+            row.push(g1 > 0 && g1 === g2 ? 1 : 0);
+          }
+          grid.hEdges.push(row);
+        }
+
+        grid.vEdges = [];
+        for (let r = 0; r < GRID_N - 1; r++) {
+          const row = [];
+          for (let c = 0; c < GRID_N; c++) {
+            const g1 = grid.cells[r][c].group;
+            const g2 = grid.cells[r + 1][c].group;
+            row.push(g1 > 0 && g1 === g2 ? 1 : 0);
+          }
+          grid.vEdges.push(row);
+        }
+      }
+
+      function computeGridMetrics() {
+        const minDim = Math.min(width, height);
+        const span = Math.max(168, Math.min(minDim * 0.72, 340));
+        const pitch = span / (GRID_N - 1);
+        const startX = width * 0.5 - span * 0.5;
+        const startY = height * 0.5 - span * 0.5;
+        const baseR = pitch * 0.305;
+        grid.metrics = { startX, startY, pitch, baseR };
+      }
+
+      function countSameNeighbors(r, c) {
+        const g = grid.cells[r][c].group;
+        if (g === 0) return 0;
+        let count = 0;
+        if (r > 0 && grid.cells[r - 1][c].group === g) count++;
+        if (r < GRID_N - 1 && grid.cells[r + 1][c].group === g) count++;
+        if (c > 0 && grid.cells[r][c - 1].group === g) count++;
+        if (c < GRID_N - 1 && grid.cells[r][c + 1].group === g) count++;
+        return count;
+      }
+
+      function handleGridClick(px, py) {
+        computeGridMetrics();
+        const { startX, startY, pitch } = grid.metrics;
+        const c = Math.round((px - startX) / pitch);
+        const r = Math.round((py - startY) / pitch);
+        if (r < 0 || r >= GRID_N || c < 0 || c >= GRID_N) return;
+
+        const cx = startX + c * pitch;
+        const cy = startY + r * pitch;
+        if (Math.hypot(px - cx, py - cy) > pitch * 0.62) return;
+
+        const cell = grid.cells[r][c];
+        const neighbors = [];
+        if (r > 0 && grid.cells[r - 1][c].group > 0) neighbors.push(grid.cells[r - 1][c].group);
+        if (r < GRID_N - 1 && grid.cells[r + 1][c].group > 0) neighbors.push(grid.cells[r + 1][c].group);
+        if (c > 0 && grid.cells[r][c - 1].group > 0) neighbors.push(grid.cells[r][c - 1].group);
+        if (c < GRID_N - 1 && grid.cells[r][c + 1].group > 0) neighbors.push(grid.cells[r][c + 1].group);
+
+        if (cell.group === 0) {
+          // Activate: connect to an adjacent cluster if available, or spawn an isolated Burnt Orange node
+          cell.group = neighbors.length ? neighbors[0] : ((r + c) % 2 === 0 ? 1 : 2);
+        } else if (countSameNeighbors(r, c) === 0 && neighbors.length > 0) {
+          // Isolated Burnt Orange node next to a cluster -> fuse into that cluster organically!
+          cell.group = neighbors[0];
+        } else {
+          // Active node -> deactivate (splits bridges and may isolate neighbors into Burnt Orange)
+          cell.group = 0;
+        }
+
+        grid.ripples.push({ r, c, t: 0 });
+      }
+
+      // Exact C1-tangent concave metaball bridge between two circles
+      function drawMetaballBridge(x1, y1, r1, x2, y2, r2, strength, color) {
+        if (strength <= 0.04 || r1 < 1 || r2 < 1) return;
+        const dx = x2 - x1;
+        const dy = y2 - y1;
+        const d = Math.hypot(dx, dy);
+        if (d < 0.001 || d <= Math.abs(r1 - r2)) return;
+
+        const ux = dx / d;
+        const uy = dy / d;
+        const nx = -uy;
+        const ny = ux;
+
+        const rAvg = 0.5 * (r1 + r2);
+        const alpha = 0.56 + 0.38 * strength;
+        const cosA = Math.cos(alpha);
+        const sinA = Math.sin(alpha);
+
+        // Anchor points on both circle perimeters
+        const p1x = x1 + r1 * (cosA * ux + sinA * nx);
+        const p1y = y1 + r1 * (cosA * uy + sinA * ny);
+        const p2x = x2 + r2 * (-cosA * ux + sinA * nx);
+        const p2y = y2 + r2 * (-cosA * uy + sinA * ny);
+
+        const p3x = x2 + r2 * (-cosA * ux - sinA * nx);
+        const p3y = y2 + r2 * (-cosA * uy - sinA * ny);
+        const p4x = x1 + r1 * (cosA * ux - sinA * nx);
+        const p4y = y1 + r1 * (cosA * uy - sinA * ny);
+
+        // Desired concave waist half-thickness scales smoothly with strength
+        const waist = rAvg * (0.04 + 0.41 * strength);
+        const hIdeal = ((4 / 3) * (rAvg * sinA - waist)) / Math.max(0.15, cosA);
+        const span = Math.max(0.5, d - (r1 + r2) * cosA);
+        const hMax = span / (2 * Math.max(0.25, sinA));
+        const h = Math.max(0, Math.min(hIdeal, hMax * 0.96));
+
+        // Outward tangent directions curving inward toward the centerline
+        const t1TopX = sinA * ux - cosA * nx;
+        const t1TopY = sinA * uy - cosA * ny;
+        const t2TopX = -sinA * ux - cosA * nx;
+        const t2TopY = -sinA * uy - cosA * ny;
+
+        const t1BotX = sinA * ux + cosA * nx;
+        const t1BotY = sinA * uy + cosA * ny;
+        const t2BotX = -sinA * ux + cosA * nx;
+        const t2BotY = -sinA * uy + cosA * ny;
+
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.moveTo(p1x, p1y);
+        ctx.bezierCurveTo(
+          p1x + h * t1TopX, p1y + h * t1TopY,
+          p2x + h * t2TopX, p2y + h * t2TopY,
+          p2x, p2y
+        );
+        ctx.lineTo(p3x, p3y);
+        ctx.bezierCurveTo(
+          p3x + h * t2BotX, p3y + h * t2BotY,
+          p4x + h * t1BotX, p4y + h * t1BotY,
+          p4x, p4y
+        );
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      function renderDotGrid(dt) {
+        computeGridMetrics();
+        const { startX, startY, pitch, baseR } = grid.metrics;
+        const ease = 1 - Math.exp(-dt * 11);
+
+        // Advance click ripples
+        for (let i = grid.ripples.length - 1; i >= 0; i--) {
+          grid.ripples[i].t += dt * 3.4;
+          if (grid.ripples[i].t > 5.5) grid.ripples.splice(i, 1);
+        }
+
+        // Compute dynamic node positions & breathing radii
+        const posX = Array.from({ length: GRID_N }, () => new Float32Array(GRID_N));
+        const posY = Array.from({ length: GRID_N }, () => new Float32Array(GRID_N));
+        const rad = Array.from({ length: GRID_N }, () => new Float32Array(GRID_N));
+
+        for (let r = 0; r < GRID_N; r++) {
+          for (let c = 0; c < GRID_N; c++) {
+            const cell = grid.cells[r][c];
+            const targetScale = cell.group > 0 ? 1 : 0;
+            cell.scale += (targetScale - cell.scale) * ease;
+
+            const bx = startX + c * pitch;
+            const by = startY + r * pitch;
+
+            // Gentle organic breathing wave
+            let breath = 1 + 0.055 * Math.sin(timeSec * 1.55 + cell.phase);
+
+            // Propagating click ripple impulse
+            for (let k = 0; k < grid.ripples.length; k++) {
+              const rp = grid.ripples[k];
+              const distCell = Math.hypot(r - rp.r, c - rp.c);
+              const wave = Math.exp(-Math.pow(distCell - rp.t * 2.2, 2) * 1.4) * Math.exp(-rp.t * 0.55);
+              breath += wave * 0.22;
+            }
+
+            // Soft cursor magnetic pull & swell
+            let targetDx = 0;
+            let targetDy = 0;
+            if (grid.pointerActive) {
+              const vx = grid.pointerX - bx;
+              const vy = grid.pointerY - by;
+              const dist = Math.hypot(vx, vy);
+              const influenceR = pitch * 2.45;
+              if (dist < influenceR) {
+                const factor = Math.pow(1 - dist / influenceR, 2);
+                breath += factor * 0.17;
+                if (dist > 1) {
+                  const pull = factor * pitch * 0.11;
+                  targetDx = (vx / dist) * pull;
+                  targetDy = (vy / dist) * pull;
+                }
+              }
+            }
+
+            cell.dx += (targetDx - cell.dx) * ease;
+            cell.dy += (targetDy - cell.dy) * ease;
+
+            posX[r][c] = bx + cell.dx;
+            posY[r][c] = by + cell.dy;
+            rad[r][c] = baseR * cell.scale * breath;
+          }
+        }
+
+        // Update horizontal & vertical organic bridge strengths
+        for (let r = 0; r < GRID_N; r++) {
+          for (let c = 0; c < GRID_N - 1; c++) {
+            const g1 = grid.cells[r][c].group;
+            const g2 = grid.cells[r][c + 1].group;
+            let target = g1 > 0 && g1 === g2 ? 1 : 0;
+            if (target > 0) {
+              const mx = 0.5 * (posX[r][c] + posX[r][c + 1]);
+              const my = 0.5 * (posY[r][c] + posY[r][c + 1]);
+              const pulse = 0.90 + 0.10 * Math.sin(timeSec * 1.8 + r * 0.9 + c * 0.6);
+              target = pulse;
+              if (grid.pointerActive) {
+                const dist = Math.hypot(grid.pointerX - mx, grid.pointerY - my);
+                if (dist < pitch * 2.2) {
+                  const boost = (1 - dist / (pitch * 2.2)) * 0.24;
+                  target = Math.min(1.12, target + boost);
+                }
+              }
+            }
+            grid.hEdges[r][c] += (target - grid.hEdges[r][c]) * ease;
+          }
+        }
+
+        for (let r = 0; r < GRID_N - 1; r++) {
+          for (let c = 0; c < GRID_N; c++) {
+            const g1 = grid.cells[r][c].group;
+            const g2 = grid.cells[r + 1][c].group;
+            let target = g1 > 0 && g1 === g2 ? 1 : 0;
+            if (target > 0) {
+              const mx = 0.5 * (posX[r][c] + posX[r + 1][c]);
+              const my = 0.5 * (posY[r][c] + posY[r + 1][c]);
+              const pulse = 0.90 + 0.10 * Math.cos(timeSec * 1.7 + r * 0.7 + c * 0.8);
+              target = pulse;
+              if (grid.pointerActive) {
+                const dist = Math.hypot(grid.pointerX - mx, grid.pointerY - my);
+                if (dist < pitch * 2.2) {
+                  const boost = (1 - dist / (pitch * 2.2)) * 0.24;
+                  target = Math.min(1.12, target + boost);
+                }
+              }
+            }
+            grid.vEdges[r][c] += (target - grid.vEdges[r][c]) * ease;
+          }
+        }
+
+        // 1. Subtle matrix registration micro-dots on empty slots
+        for (let r = 0; r < GRID_N; r++) {
+          for (let c = 0; c < GRID_N; c++) {
+            const cell = grid.cells[r][c];
+            if (cell.scale < 0.35) {
+              const bx = startX + c * pitch;
+              const by = startY + r * pitch;
+              let dotAlpha = 0.25;
+              if (grid.pointerActive) {
+                const dist = Math.hypot(grid.pointerX - bx, grid.pointerY - by);
+                if (dist < pitch * 1.4) {
+                  dotAlpha = 0.25 + (1 - dist / (pitch * 1.4)) * 0.45;
+                }
+              }
+              ctx.fillStyle = `rgba(230, 240, 245, ${dotAlpha.toFixed(3)})`;
+              ctx.beginPath();
+              ctx.arc(bx, by, 1.15, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+        }
+
+        // 2. Render Slate Blue (#415A66) layer first, then Ice Blue (#A5C9D8), then isolated Burnt Orange (#D94E1F)
+        const groupColors = { 1: COLOR_ICE, 2: COLOR_SLATE };
+        const renderOrder = [2, 1];
+
+        for (let o = 0; o < renderOrder.length; o++) {
+          const grp = renderOrder[o];
+          const col = groupColors[grp];
+
+          // Horizontal organic metaball bridges
+          for (let r = 0; r < GRID_N; r++) {
+            for (let c = 0; c < GRID_N - 1; c++) {
+              if (grid.cells[r][c].group === grp && grid.cells[r][c + 1].group === grp) {
+                drawMetaballBridge(
+                  posX[r][c], posY[r][c], rad[r][c],
+                  posX[r][c + 1], posY[r][c + 1], rad[r][c + 1],
+                  grid.hEdges[r][c], col
+                );
+              }
+            }
+          }
+
+          // Vertical organic metaball bridges
+          for (let r = 0; r < GRID_N - 1; r++) {
+            for (let c = 0; c < GRID_N; c++) {
+              if (grid.cells[r][c].group === grp && grid.cells[r + 1][c].group === grp) {
+                drawMetaballBridge(
+                  posX[r][c], posY[r][c], rad[r][c],
+                  posX[r + 1][c], posY[r + 1][c], rad[r + 1][c],
+                  grid.vEdges[r][c], col
+                );
+              }
+            }
+          }
+
+          // Nodes belonging to connected clusters of this group
+          ctx.fillStyle = col;
+          for (let r = 0; r < GRID_N; r++) {
+            for (let c = 0; c < GRID_N; c++) {
+              const cell = grid.cells[r][c];
+              if (cell.group === grp && countSameNeighbors(r, c) > 0 && rad[r][c] > 0.5) {
+                ctx.beginPath();
+                ctx.arc(posX[r][c], posY[r][c], rad[r][c], 0, Math.PI * 2);
+                ctx.fill();
+              }
+            }
+          }
+        }
+
+        // 3. Isolated nodes -> Burnt Orange (#D94E1F)
+        ctx.fillStyle = COLOR_ORANGE;
+        for (let r = 0; r < GRID_N; r++) {
+          for (let c = 0; c < GRID_N; c++) {
+            const cell = grid.cells[r][c];
+            if (cell.group > 0 && countSameNeighbors(r, c) === 0 && rad[r][c] > 0.5) {
+              ctx.beginPath();
+              ctx.arc(posX[r][c], posY[r][c], rad[r][c], 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+        }
+      }
+
+      // =========================================================================
+      // MODE SWITCHING & TERMINAL STATUS BAR
+      // =========================================================================
+      function toggleMode() {
+        activeMode = activeMode === 'globe' ? 'grid' : 'globe';
+
+        if (activeMode === 'globe') {
+          canvas.classList.remove('mode-grid');
+          statusLeft.textContent = 'M01:TOPO';
+          statusText.textContent = 'nfc module connected';
+          statusRight.textContent = '[GRID]';
+        } else {
+          canvas.classList.add('mode-grid');
+          statusLeft.textContent = 'M02:GRID';
+          statusText.textContent = 'modular matrix linked';
+          statusRight.textContent = '[TOPO]';
+        }
+
+        statusBar.classList.add('flash');
+        window.setTimeout(() => statusBar.classList.remove('flash'), 90);
+      }
+
+      statusBar.addEventListener('click', toggleMode);
+
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'm' || e.key === 'M') {
+          toggleMode();
+        }
+      });
+
+      // =========================================================================
+      // POINTER & TOUCH INTERACTION
+      // =========================================================================
+      function getCanvasPoint(e) {
+        const rect = canvas.getBoundingClientRect();
+        return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+      }
+
+      canvas.addEventListener('pointerdown', (e) => {
+        const pt = getCanvasPoint(e);
+        if (activeMode === 'globe') {
+          globe.dragging = true;
+          globe.lastX = pt.x;
+          globe.lastY = pt.y;
+          globe.velX = 0;
+          globe.velY = 0;
+          canvas.classList.add('dragging');
+          canvas.setPointerCapture(e.pointerId);
+        } else {
+          grid.pointerActive = true;
+          grid.pointerX = pt.x;
+          grid.pointerY = pt.y;
+          handleGridClick(pt.x, pt.y);
+        }
+      });
+
+      canvas.addEventListener('pointermove', (e) => {
+        const pt = getCanvasPoint(e);
+        if (activeMode === 'globe') {
+          if (!globe.dragging) return;
+          const dx = pt.x - globe.lastX;
+          const dy = pt.y - globe.lastY;
+          globe.lastX = pt.x;
+          globe.lastY = pt.y;
+
+          const sensitivity = 0.0068;
+          const ax = dx * sensitivity;
+          const ay = dy * sensitivity;
+          const stepM = mat3Mul(mat3RotX(ay), mat3RotY(ax));
+          globe.rot = mat3Mul(stepM, globe.rot);
+          mat3Orthonormalize(globe.rot);
+
+          globe.velX = ax;
+          globe.velY = ay;
+          hasUserRotated = true;
+          updateTelemetryHUD();
+        } else {
+          grid.pointerActive = true;
+          grid.pointerX = pt.x;
+          grid.pointerY = pt.y;
+        }
+      });
+
+      function endGlobeDrag(e) {
+        if (!globe.dragging) return;
+        globe.dragging = false;
+        canvas.classList.remove('dragging');
+        if (e && canvas.hasPointerCapture(e.pointerId)) {
+          canvas.releasePointerCapture(e.pointerId);
+        }
+      }
+
+      canvas.addEventListener('pointerup', endGlobeDrag);
+      canvas.addEventListener('pointercancel', endGlobeDrag);
+      canvas.addEventListener('pointerleave', () => {
+        grid.pointerActive = false;
+      });
+
+      // =========================================================================
+      // RESIZE & RENDER LOOP
+      // =========================================================================
+      function resize() {
+        const rect = canvas.getBoundingClientRect();
+        width = Math.max(1, rect.width);
+        height = Math.max(1, rect.height);
+        dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+        canvas.width = Math.round(width * dpr);
+        canvas.height = Math.round(height * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      function frame(ts) {
+        const dt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
+        lastTs = ts;
+        timeSec += dt;
+
+        // Pure OLED black clear
+        ctx.fillStyle = COLOR_BG;
+        ctx.fillRect(0, 0, width, height);
+
+        if (activeMode === 'globe') {
+          renderGlobe(dt);
+        } else {
+          renderDotGrid(dt);
+        }
+
+        requestAnimationFrame(frame);
+      }
+
+      // Initialize geometry & kick off firmware loop
+      buildGraticule();
+      buildSphericalIsobars();
+      initDotGrid();
+      updateTelemetryHUD();
+      resize();
+      window.addEventListener('resize', resize);
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>
