@@ -157,7 +157,7 @@
 
     .metric-tabs {
       position: absolute;
-      top: calc(38px + 6px * var(--ui-scale));
+      top: calc(34px + 10px * var(--ui-scale));
       left: 50%;
       transform: translateX(-50%);
       display: none;
@@ -258,7 +258,7 @@
       appearance: none;
       -webkit-appearance: none;
       flex: 1 1 auto;
-      min-width: 48px;
+      min-width: 96px;
       height: 2px;
       background: rgba(230, 240, 245, 0.25);
       outline: none;
@@ -625,9 +625,10 @@
       <div class="loc-scale-row" role="group" aria-label="Text and UI scale">
         <span>TEXT SCALE</span>
         <div class="loc-scale-group">
-          <button type="button" class="loc-scale-btn active" data-scale="1">1×</button>
+          <button type="button" class="loc-scale-btn" data-scale="1">1×</button>
           <button type="button" class="loc-scale-btn" data-scale="1.25">1.25×</button>
           <button type="button" class="loc-scale-btn" data-scale="1.5">1.5×</button>
+          <button type="button" class="loc-scale-btn active" data-scale="2">2×</button>
         </div>
       </div>
       <div class="loc-scale-row" role="group" aria-label="Measurement unit system">
@@ -747,7 +748,8 @@
       const locItems = Array.from(locMenu.querySelectorAll('.loc-item'));
       const scaleBtns = Array.from(locMenu.querySelectorAll('.loc-scale-btn[data-scale]'));
       const unitBtns = Array.from(locMenu.querySelectorAll('.loc-unit-btn[data-unit]'));
-      let uiScale = 1;
+      let userScale = 2; // '1' | '1.25' | '1.5' | '2' (defaults to 2x!)
+      let uiScale = 2;   // Effective responsive scale capped cleanly on narrow phones
       let unitSystem = 'metric'; // 'metric' | 'imperial'
       const isImp = () => unitSystem === 'imperial';
       const toTemp = (c) => (isImp() ? (c * 9) / 5 + 32 : c);
@@ -755,22 +757,34 @@
       const toRain = (mm) => (isImp() ? mm / 25.4 : mm);
       const fmtPress = (hpa) => (isImp() ? `${(hpa * 0.02953).toFixed(2)} inHg` : `${hpa.toFixed(1)} hPa`);
 
+      function computeEffectiveScale(chosen) {
+        const vw = window.innerWidth || 1024;
+        const maxAuto = vw < 400 ? 1.38 : vw < 520 ? 1.52 : vw < 680 ? 1.72 : 2.0;
+        return Math.min(chosen, maxAuto);
+      }
       function updateStatusBarCompact() {
+        const eff = computeEffectiveScale(userScale);
+        if (Math.abs(eff - uiScale) > 0.001) {
+          uiScale = eff;
+          document.documentElement.style.setProperty('--ui-scale', eff.toFixed(2));
+        }
         const barEl = document.querySelector('.status-bar');
         if (!barEl) return;
-        const threshold = Math.round(520 * uiScale);
-        barEl.classList.toggle('compact', window.innerWidth < threshold);
+        const availW = barEl.clientWidth || window.innerWidth;
+        const threshold = Math.round(560 * uiScale);
+        barEl.classList.toggle('compact', availW < threshold);
       }
       function applyUiScale(val) {
-        const parsed = [1, 1.25, 1.5].includes(Number(val)) ? Number(val) : 1;
-        uiScale = parsed;
-        document.documentElement.style.setProperty('--ui-scale', String(parsed));
+        const parsed = [1, 1.25, 1.5, 2].includes(Number(val)) ? Number(val) : 2;
+        userScale = parsed;
+        uiScale = computeEffectiveScale(parsed);
+        document.documentElement.style.setProperty('--ui-scale', uiScale.toFixed(2));
         for (let i = 0; i < scaleBtns.length; i++) {
           const btn = scaleBtns[i];
           btn.classList.toggle('active', Number(btn.dataset.scale) === parsed);
         }
         updateStatusBarCompact();
-        try { localStorage.setItem('oled_ui_scale', String(parsed)); } catch (_) {}
+        try { localStorage.setItem('oled_ui_scale_v2', String(parsed)); } catch (_) {}
       }
       function applyUnitSystem(nextUnit, triggerRefresh = true) {
         unitSystem = nextUnit === 'imperial' ? 'imperial' : 'metric';
@@ -789,11 +803,13 @@
         }
       }
       try {
-        const savedScale = localStorage.getItem('oled_ui_scale');
-        if (savedScale) applyUiScale(savedScale);
+        const savedScale = localStorage.getItem('oled_ui_scale_v2');
+        applyUiScale(savedScale ? savedScale : 2);
         const savedUnit = localStorage.getItem('oled_units');
         if (savedUnit) applyUnitSystem(savedUnit, false);
-      } catch (_) {}
+      } catch (_) {
+        applyUiScale(2);
+      }
       for (let i = 0; i < scaleBtns.length; i++) {
         scaleBtns[i].addEventListener('click', (e) => {
           e.stopPropagation();
@@ -1961,10 +1977,10 @@
         const halfH = Math.max(20, height * 0.5 - 16);
 
         if (activeMode !== 'globe') {
-          positionCardinalOnEdge(hudN, 0, -1, width * 0.5, height * 0.5, halfW, halfH, '0.45');
-          positionCardinalOnEdge(hudE, 1, 0, width * 0.5, height * 0.5, halfW, halfH, '0.45');
-          positionCardinalOnEdge(hudS, 0, 1, width * 0.5, height * 0.5, halfW, halfH, '0.45');
-          positionCardinalOnEdge(hudW, -1, 0, width * 0.5, height * 0.5, halfW, halfH, '0.45');
+          hudN.style.opacity = '0';
+          hudE.style.opacity = '0';
+          hudS.style.opacity = '0';
+          hudW.style.opacity = '0';
           return;
         }
 
@@ -2596,23 +2612,24 @@
       }
 
       function computeGridMetrics() {
-        const padX = width < 480 ? 84 : Math.max(120, width * 0.14);
-        const padTop = Math.round(92 + 12 * uiScale);
-        const padBottom = Math.round(92 + 28 * uiScale);
-        const availW = Math.max(180, width - padX);
-        const availH = Math.max(180, height - padTop - padBottom);
+        const padLeft = width < 480 ? Math.round(42 + 16 * uiScale) : Math.max(88, width * 0.10);
+        const padRight = width < 480 ? Math.round(20 + 8 * uiScale) : Math.max(48, width * 0.08);
+        const padTop = Math.round(92 + 40 * uiScale);
+        const padBottom = Math.round(80 + 36 * uiScale);
+        const availW = Math.max(160, width - padLeft - padRight);
+        const availH = Math.max(160, height - padTop - padBottom);
 
         let pitchX = availW / (GRID_COLS - 1);
         let pitchY = availH / (GRID_ROWS - 1);
 
         // Keep proportions balanced across ultrawide desktop and tall portrait phones
-        pitchX = Math.max(24, Math.min(pitchX, pitchY * 1.65));
-        pitchY = Math.max(24, Math.min(pitchY, pitchX * 1.35));
+        pitchX = Math.max(24, Math.min(pitchX, pitchY * 1.55));
+        pitchY = Math.max(24, Math.min(pitchY, pitchX * 1.32));
 
         const gridW = pitchX * (GRID_COLS - 1);
         const gridH = pitchY * (GRID_ROWS - 1);
-        const baseR = Math.min(pitchX, pitchY) * 0.315;
-        const startX = width * 0.5 - gridW * 0.5 + (width < 480 ? 12 : 16);
+        const baseR = Math.min(pitchX, pitchY) * 0.305;
+        const startX = padLeft + (availW - gridW) * 0.5;
         const startY = padTop + (availH - gridH) * 0.5;
 
         grid.metrics = { startX, startY, pitchX, pitchY, baseR };
