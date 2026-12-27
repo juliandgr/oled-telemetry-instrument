@@ -630,6 +630,13 @@
           <button type="button" class="loc-scale-btn" data-scale="1.5">1.5×</button>
         </div>
       </div>
+      <div class="loc-scale-row" role="group" aria-label="Measurement unit system">
+        <span>UNITS</span>
+        <div class="loc-scale-group">
+          <button type="button" class="loc-scale-btn loc-unit-btn active" data-unit="metric">METRIC</button>
+          <button type="button" class="loc-scale-btn loc-unit-btn" data-unit="imperial">IMPERIAL</button>
+        </div>
+      </div>
       <form id="loc-search-form" class="loc-search-row">
         <input id="loc-search-input" type="text" class="loc-input" placeholder="City or lat, lon" autocomplete="off" />
         <button type="submit" class="loc-go-btn">GO</button>
@@ -738,8 +745,16 @@
       const locSearchForm = document.getElementById('loc-search-form');
       const locSearchInput = document.getElementById('loc-search-input');
       const locItems = Array.from(locMenu.querySelectorAll('.loc-item'));
-      const scaleBtns = Array.from(locMenu.querySelectorAll('.loc-scale-btn'));
+      const scaleBtns = Array.from(locMenu.querySelectorAll('.loc-scale-btn[data-scale]'));
+      const unitBtns = Array.from(locMenu.querySelectorAll('.loc-unit-btn[data-unit]'));
       let uiScale = 1;
+      let unitSystem = 'metric'; // 'metric' | 'imperial'
+      const isImp = () => unitSystem === 'imperial';
+      const toTemp = (c) => (isImp() ? (c * 9) / 5 + 32 : c);
+      const toWind = (kmh) => (isImp() ? kmh * 0.621371 : kmh);
+      const toRain = (mm) => (isImp() ? mm / 25.4 : mm);
+      const fmtPress = (hpa) => (isImp() ? `${(hpa * 0.02953).toFixed(2)} inHg` : `${hpa.toFixed(1)} hPa`);
+
       function updateStatusBarCompact() {
         const barEl = document.querySelector('.status-bar');
         if (!barEl) return;
@@ -757,14 +772,38 @@
         updateStatusBarCompact();
         try { localStorage.setItem('oled_ui_scale', String(parsed)); } catch (_) {}
       }
+      function applyUnitSystem(nextUnit, triggerRefresh = true) {
+        unitSystem = nextUnit === 'imperial' ? 'imperial' : 'metric';
+        for (let i = 0; i < unitBtns.length; i++) {
+          const btn = unitBtns[i];
+          btn.classList.toggle('active', btn.dataset.unit === unitSystem);
+        }
+        try { localStorage.setItem('oled_units', unitSystem); } catch (_) {}
+        if (triggerRefresh) {
+          if (typeof weather !== 'undefined' && weather.daily) {
+            applyForecastToGrid(weather.daily);
+          }
+          if (typeof updateTelemetryHUD === 'function') {
+            updateTelemetryHUD();
+          }
+        }
+      }
       try {
         const savedScale = localStorage.getItem('oled_ui_scale');
         if (savedScale) applyUiScale(savedScale);
+        const savedUnit = localStorage.getItem('oled_units');
+        if (savedUnit) applyUnitSystem(savedUnit, false);
       } catch (_) {}
       for (let i = 0; i < scaleBtns.length; i++) {
         scaleBtns[i].addEventListener('click', (e) => {
           e.stopPropagation();
           applyUiScale(scaleBtns[i].dataset.scale);
+        });
+      }
+      for (let i = 0; i < unitBtns.length; i++) {
+        unitBtns[i].addEventListener('click', (e) => {
+          e.stopPropagation();
+          applyUnitSystem(unitBtns[i].dataset.unit, true);
         });
       }
       const gridMetricTabs = document.getElementById('grid-metric-tabs');
@@ -1871,7 +1910,8 @@
           statusRight.textContent = '[TOPO]';
           if (weather.daily && weather.daily[weather.selectedDay]) {
             const d = weather.daily[weather.selectedDay];
-            statusText.textContent = `7d · ${d.dayShort} ${d.dayNum} · ${Math.round(d.tMax)}°/${Math.round(d.tMin)}° · ${d.precipProb}% · ${Math.round(d.windMax)}km/h`;
+            const wUnit = isImp() ? 'mph' : 'km/h';
+            statusText.textContent = `7d · ${d.dayShort} ${d.dayNum} · ${Math.round(toTemp(d.tMax))}°/${Math.round(toTemp(d.tMin))}° · ${d.precipProb}% · ${Math.round(toWind(d.windMax))}${wUnit}`;
           } else {
             statusText.textContent = 'syncing 7d forecast...';
           }
@@ -1889,7 +1929,7 @@
             Math.hypot(globe.userLoc.lat - latDeg, globe.userLoc.lon - lonDeg) < 2.0;
           const prefix = atUserLoc ? 'loc' : (weather.model === 'ecmwf' ? 'wx ecmwf' : 'wx live');
           const utcSuffix = weather.updatedUtc ? ` · ${weather.updatedUtc}` : '';
-          statusText.textContent = `${prefix} · ${p.toFixed(1)} hPa${utcSuffix}`;
+          statusText.textContent = `${prefix} · ${fmtPress(p)}${utcSuffix}`;
         } else if (weather.syncing) {
           statusText.textContent = 'syncing wx telemetry...';
         } else {
@@ -2365,7 +2405,8 @@
             if (weather.live && typeof mk.val === 'number') {
               ctx.font = `400 ${(8 * uiScale).toFixed(1)}px ${MONO_FONT}`;
               ctx.fillStyle = `rgba(165, 201, 216, ${(alpha * 0.78).toFixed(3)})`;
-              ctx.fillText(String(Math.round(mk.val)), sx, sy + 11.5 * uiScale);
+              const mkLabel = isImp() ? (mk.val * 0.02953).toFixed(2) : String(Math.round(mk.val));
+              ctx.fillText(mkLabel, sx, sy + 11.5 * uiScale);
             }
           }
         }
@@ -2480,13 +2521,14 @@
         const metric = weather.activeMetric;
 
         if (metric === 'temp') {
-          const allLow = Math.min(...days.map((d) => d.tMin));
-          const allHigh = Math.max(...days.map((d) => d.tMax));
-          const scaleMin = Math.floor((allLow - 1) / 2) * 2;
-          const scaleMax = Math.ceil((allHigh + 1) / 2) * 2;
-          const span = Math.max(8, scaleMax - scaleMin);
+          const allLow = Math.min(...days.map((d) => toTemp(d.tMin)));
+          const allHigh = Math.max(...days.map((d) => toTemp(d.tMax)));
+          const step = isImp() ? 5 : 2;
+          const scaleMin = Math.floor((allLow - 1) / step) * step;
+          const scaleMax = Math.ceil((allHigh + 1) / step) * step;
+          const span = Math.max(isImp() ? 15 : 8, scaleMax - scaleMin);
           grid.scaleMeta = {
-            unit: '°',
+            unit: isImp() ? '°F' : '°C',
             ticks: [
               { row: 0, label: `${Math.round(scaleMax)}°` },
               { row: 2.33, label: `${Math.round(scaleMin + span * 0.67)}°` },
@@ -2497,8 +2539,10 @@
 
           for (let c = 0; c < GRID_COLS; c++) {
             const d = days[c];
-            const topRow = Math.max(0, Math.min(GRID_ROWS - 1, Math.round((1 - (d.tMax - scaleMin) / span) * (GRID_ROWS - 1))));
-            const botRow = Math.max(topRow, Math.min(GRID_ROWS - 1, Math.round((1 - (d.tMin - scaleMin) / span) * (GRID_ROWS - 1))));
+            const tHi = toTemp(d.tMax);
+            const tLo = toTemp(d.tMin);
+            const topRow = Math.max(0, Math.min(GRID_ROWS - 1, Math.round((1 - (tHi - scaleMin) / span) * (GRID_ROWS - 1))));
+            const botRow = Math.max(topRow, Math.min(GRID_ROWS - 1, Math.round((1 - (tLo - scaleMin) / span) * (GRID_ROWS - 1))));
             for (let r = topRow; r <= botRow; r++) {
               grid.cells[r][c].group = 3; // Burnt Orange (#D94E1F)
             }
@@ -2523,9 +2567,12 @@
             }
           }
         } else {
-          const maxWind = Math.max(40, Math.ceil(Math.max(...days.map((d) => d.windMax)) / 10) * 10);
+          const minCap = isImp() ? 25 : 40;
+          const maxRaw = Math.max(...days.map((d) => toWind(d.windMax)));
+          const step = isImp() ? 5 : 10;
+          const maxWind = Math.max(minCap, Math.ceil(maxRaw / step) * step);
           grid.scaleMeta = {
-            unit: 'km/h',
+            unit: isImp() ? 'mph' : 'km/h',
             ticks: [
               { row: 0, label: `${maxWind}` },
               { row: 2.33, label: `${Math.round(maxWind * 0.67)}` },
@@ -2536,9 +2583,10 @@
 
           for (let c = 0; c < GRID_COLS; c++) {
             const d = days[c];
-            const dots = Math.max(1, Math.min(GRID_ROWS, Math.round((d.windMax / maxWind) * GRID_ROWS)));
+            const wVal = toWind(d.windMax);
+            const dots = Math.max(1, Math.min(GRID_ROWS, Math.round((wVal / maxWind) * GRID_ROWS)));
             for (let r = GRID_ROWS - dots; r < GRID_ROWS; r++) {
-              // Highlight strong gust peaks (>= 30 km/h) at the top node in Burnt Orange, body in Slate Blue
+              // Highlight strong gust peaks (>= 30 km/h / ~19 mph) at the top node in Burnt Orange, body in Slate Blue
               grid.cells[r][c].group = (r === GRID_ROWS - dots && d.windMax >= 30) ? 3 : 2;
             }
           }
@@ -2843,20 +2891,23 @@
             ctx.textBaseline = 'bottom';
             ctx.fillStyle = isSel ? COLOR_PRIMARY : 'rgba(230, 240, 245, 0.66)';
             if (metric === 'temp') {
-              ctx.fillText(`${Math.round(d.tMax)}°`, x, topValY);
+              ctx.fillText(`${Math.round(toTemp(d.tMax))}°`, x, topValY);
             } else if (metric === 'rain') {
               ctx.fillText(`${d.precipProb}%`, x, topValY);
             } else {
-              ctx.fillText(`${Math.round(d.windMax)}`, x, topValY);
+              ctx.fillText(`${Math.round(toWind(d.windMax))}`, x, topValY);
             }
 
             ctx.font = `400 ${(8.5 * colScale).toFixed(1)}px ${MONO_FONT}`;
             ctx.textBaseline = 'top';
             ctx.fillStyle = isSel ? COLOR_ICE : 'rgba(230, 240, 245, 0.38)';
             if (metric === 'temp') {
-              ctx.fillText(`${Math.round(d.tMin)}°`, x, subValY);
+              ctx.fillText(`${Math.round(toTemp(d.tMin))}°`, x, subValY);
             } else if (metric === 'rain') {
-              ctx.fillText(d.precipSum >= 0.1 ? `${d.precipSum.toFixed(1)}m` : '—', x, subValY);
+              const rainStr = d.precipSum >= 0.1
+                ? (isImp() ? `${toRain(d.precipSum).toFixed(2)}"` : `${d.precipSum.toFixed(1)}m`)
+                : '—';
+              ctx.fillText(rainStr, x, subValY);
             } else {
               ctx.fillText(d.windCompass, x, subValY);
             }
@@ -2881,9 +2932,11 @@
         const maxSummaryW = Math.max(180, width - 28);
         if (selDay) {
           ctx.fillStyle = 'rgba(230, 240, 245, 0.84)';
+          const rTxt = isImp() ? `${toRain(selDay.precipSum).toFixed(2)}in` : `${selDay.precipSum.toFixed(1)}mm`;
+          const wTxt = isImp() ? `${Math.round(toWind(selDay.windMax))} mph` : `${Math.round(selDay.windMax)} km/h`;
           const line = width < 460 * sumScale
-            ? `${selDay.dayShort} ${selDay.dayNum} · ${selDay.condLabel} · ${selDay.precipProb}% · ${Math.round(selDay.windMax)} ${selDay.windCompass}`
-            : `${selDay.dayShort} ${selDay.dayNum} · ${selDay.condLabel} · RAIN ${selDay.precipSum.toFixed(1)}mm (${selDay.precipProb}%) · WIND ${Math.round(selDay.windMax)} km/h ${selDay.windCompass}`;
+            ? `${selDay.dayShort} ${selDay.dayNum} · ${selDay.condLabel} · ${selDay.precipProb}% · ${Math.round(toWind(selDay.windMax))} ${selDay.windCompass}`
+            : `${selDay.dayShort} ${selDay.dayNum} · ${selDay.condLabel} · RAIN ${rTxt} (${selDay.precipProb}%) · WIND ${wTxt} ${selDay.windCompass}`;
           ctx.fillText(line, width * 0.5, summaryY, maxSummaryW);
         } else {
           ctx.fillStyle = 'rgba(230, 240, 245, 0.45)';
