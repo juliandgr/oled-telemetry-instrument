@@ -157,7 +157,7 @@
 
     .metric-tabs {
       position: absolute;
-      top: calc(34px + 10px * var(--ui-scale));
+      top: calc(24px + 14px * var(--ui-scale));
       left: 50%;
       transform: translateX(-50%);
       display: none;
@@ -2612,30 +2612,39 @@
       }
 
       function computeGridMetrics() {
-        const padLeft = width < 480 ? Math.round(42 + 16 * uiScale) : Math.max(88, width * 0.10);
-        const padRight = width < 480 ? Math.round(20 + 8 * uiScale) : Math.max(48, width * 0.08);
-        const padTop = Math.round(92 + 40 * uiScale);
-        const padBottom = Math.round(80 + 36 * uiScale);
-        const availW = Math.max(160, width - padLeft - padRight);
-        const availH = Math.max(160, height - padTop - padBottom);
+        const padLeft = width < 480 ? Math.round(44 + 14 * uiScale) : Math.max(84, width * 0.10);
+        const padRight = width < 480 ? Math.round(18 + 8 * uiScale) : Math.max(44, width * 0.08);
+        const availW = Math.max(150, width - padLeft - padRight);
+
+        const rawPitchX = availW / (GRID_COLS - 1);
+        const estColScale = Math.min(uiScale, Math.max(0.95, rawPitchX / 42));
+        const tabsH = (gridMetricTabs && gridMetricTabs.offsetHeight > 0) ? gridMetricTabs.offsetHeight : Math.round(24 * uiScale);
+        const hudTopEnd = Math.round(24 + 14 * uiScale);
+        const topLabelH = Math.round(12 * estColScale) + Math.round(10 * estColScale) + 14;
+        const botHudH = Math.round(22 + 14 * uiScale);
+        const botLabelH = Math.round(10 * estColScale) + Math.round(14 * estColScale) + Math.round(22 * estColScale) + Math.round(14 * uiScale) + 10;
+
+        const safeTop = hudTopEnd + tabsH + 10 + topLabelH;
+        const safeBot = height - botHudH - botLabelH;
+        const availH = Math.max(100, safeBot - safeTop);
 
         let pitchX = availW / (GRID_COLS - 1);
-        let pitchY = availH / (GRID_ROWS - 1);
+        let pitchY = availH / (GRID_ROWS - 1 + 0.65);
 
         // Keep proportions balanced across ultrawide desktop and tall portrait phones
-        pitchX = Math.max(24, Math.min(pitchX, pitchY * 1.55));
-        pitchY = Math.max(24, Math.min(pitchY, pitchX * 1.32));
+        pitchX = Math.max(20, Math.min(pitchX, pitchY * 1.65));
+        pitchY = Math.max(14, Math.min(pitchY, pitchX * 1.32));
 
         const gridW = pitchX * (GRID_COLS - 1);
         const gridH = pitchY * (GRID_ROWS - 1);
         const baseR = Math.min(pitchX, pitchY) * 0.305;
         const startX = padLeft + (availW - gridW) * 0.5;
-        const startY = padTop + (availH - gridH) * 0.5;
+        const startY = safeTop + baseR + Math.max(0, (availH - (gridH + 2 * baseR)) * 0.5);
 
         grid.metrics = { startX, startY, pitchX, pitchY, baseR };
 
         if (activeMode === 'grid') {
-          const tabsTop = Math.max(36, Math.round(startY - baseR - 48));
+          const tabsTop = Math.max(hudTopEnd, Math.round(startY - baseR - topLabelH - tabsH - 10));
           gridMetricTabs.style.top = `${tabsTop}px`;
         }
       }
