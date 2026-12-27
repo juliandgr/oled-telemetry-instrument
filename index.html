@@ -16,6 +16,10 @@
       padding: 0;
     }
 
+    :root {
+      --ui-scale: 1;
+    }
+
     html, body {
       width: 100%;
       height: 100%;
@@ -89,7 +93,7 @@
 
     .hud-readout {
       position: absolute;
-      font-size: 10px;
+      font-size: calc(10px * var(--ui-scale));
       line-height: 1;
       font-weight: 400;
       color: #E6F0F5;
@@ -107,7 +111,7 @@
       position: absolute;
       top: 0;
       left: 0;
-      font-size: 10px;
+      font-size: calc(10px * var(--ui-scale));
       line-height: 1;
       font-weight: 400;
       color: #E6F0F5;
@@ -153,7 +157,7 @@
 
     .metric-tabs {
       position: absolute;
-      top: 42px;
+      top: calc(38px + 6px * var(--ui-scale));
       left: 50%;
       transform: translateX(-50%);
       display: none;
@@ -173,10 +177,10 @@
       border: none;
       border-bottom: 1px solid transparent;
       border-radius: 0;
-      padding: 2px 2px 4px 2px;
+      padding: calc(3px * var(--ui-scale)) 4px calc(5px * var(--ui-scale)) 4px;
       color: rgba(230, 240, 245, 0.34);
       font-family: inherit;
-      font-size: 10px;
+      font-size: calc(10px * var(--ui-scale));
       line-height: 1;
       font-weight: 500;
       letter-spacing: 0.08em;
@@ -210,7 +214,7 @@
       flex: 0 0 auto;
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
       padding: 0 16px 8px 16px;
       background: #000000;
       z-index: 20;
@@ -227,16 +231,20 @@
       color: #E6F0F5;
       border: 1px solid rgba(230, 240, 245, 0.35);
       border-radius: 0;
-      width: 28px;
-      height: 22px;
+      min-width: calc(28px * var(--ui-scale));
+      height: calc(22px * var(--ui-scale));
+      padding: 0 calc(5px * var(--ui-scale));
       font-family: inherit;
-      font-size: 9px;
-      line-height: 20px;
+      font-size: calc(9.5px * var(--ui-scale));
+      line-height: 1;
       text-align: center;
       cursor: pointer;
       outline: none;
       flex: 0 0 auto;
       touch-action: manipulation;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
     }
 
     .tl-play:hover,
@@ -249,7 +257,7 @@
       appearance: none;
       -webkit-appearance: none;
       flex: 1 1 auto;
-      min-width: 60px;
+      min-width: 48px;
       height: 2px;
       background: rgba(230, 240, 245, 0.25);
       outline: none;
@@ -261,8 +269,8 @@
     .tl-slider::-webkit-slider-thumb {
       appearance: none;
       -webkit-appearance: none;
-      width: 8px;
-      height: 14px;
+      width: calc(8px * var(--ui-scale));
+      height: calc(14px * var(--ui-scale));
       background: #A5C9D8;
       border: none;
       border-radius: 0;
@@ -270,8 +278,8 @@
     }
 
     .tl-slider::-moz-range-thumb {
-      width: 8px;
-      height: 14px;
+      width: calc(8px * var(--ui-scale));
+      height: calc(14px * var(--ui-scale));
       background: #A5C9D8;
       border: none;
       border-radius: 0;
@@ -280,21 +288,20 @@
 
     .tl-label {
       flex: 0 0 auto;
-      font-size: 9.5px;
+      font-size: calc(9.5px * var(--ui-scale));
       color: #A5C9D8;
-      letter-spacing: 0.06em;
+      letter-spacing: 0.05em;
       font-variant-numeric: tabular-nums;
       white-space: nowrap;
-      min-width: 112px;
       text-align: right;
     }
 
-    /* Location Dropdown Menu (pure OLED black, 1px hairline border) */
+    /* Location & Display Dropdown Menu (pure OLED black, 1px hairline border) */
     .loc-menu {
       position: fixed;
       left: 16px;
-      bottom: 46px;
-      width: min(280px, calc(100vw - 32px));
+      bottom: calc(26px * var(--ui-scale) + 20px + env(safe-area-inset-bottom, 0px));
+      width: min(calc(280px * var(--ui-scale)), calc(100vw - 32px));
       background: #000000;
       border: 1px solid #A5C9D8;
       border-radius: 0;
@@ -310,14 +317,59 @@
     }
 
     .loc-menu-head {
-      padding: 7px 10px;
-      font-size: 9px;
+      padding: calc(7px * var(--ui-scale)) 10px;
+      font-size: calc(9px * var(--ui-scale));
       color: #A5C9D8;
       letter-spacing: 0.08em;
       border-bottom: 1px solid rgba(230, 240, 245, 0.22);
       display: flex;
       align-items: center;
       justify-content: space-between;
+    }
+
+    .loc-scale-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: calc(7px * var(--ui-scale)) 10px;
+      border-bottom: 1px solid rgba(230, 240, 245, 0.22);
+      font-size: calc(9px * var(--ui-scale));
+      color: rgba(230, 240, 245, 0.72);
+      letter-spacing: 0.07em;
+    }
+
+    .loc-scale-group {
+      display: flex;
+      border: 1px solid rgba(230, 240, 245, 0.30);
+    }
+
+    .loc-scale-btn {
+      appearance: none;
+      -webkit-appearance: none;
+      background: #000000;
+      color: rgba(230, 240, 245, 0.75);
+      border: none;
+      border-right: 1px solid rgba(230, 240, 245, 0.25);
+      border-radius: 0;
+      padding: calc(4px * var(--ui-scale)) calc(8px * var(--ui-scale));
+      font-family: inherit;
+      font-size: calc(9px * var(--ui-scale));
+      line-height: 1;
+      letter-spacing: 0.05em;
+      cursor: pointer;
+      outline: none;
+      touch-action: manipulation;
+    }
+
+    .loc-scale-btn:last-child {
+      border-right: none;
+    }
+
+    .loc-scale-btn.active {
+      background: #A5C9D8;
+      color: #000000;
+      font-weight: 500;
     }
 
     .loc-search-row {
@@ -334,16 +386,16 @@
       color: #E6F0F5;
       border: none;
       border-radius: 0;
-      padding: 6px 8px;
+      padding: calc(6px * var(--ui-scale)) 8px;
       font-family: inherit;
-      font-size: 16px;
+      font-size: max(16px, calc(10px * var(--ui-scale)));
       line-height: 1.2;
       letter-spacing: 0.04em;
       outline: none;
     }
 
     .loc-input::placeholder {
-      font-size: 10px;
+      font-size: calc(10px * var(--ui-scale));
       color: rgba(230, 240, 245, 0.35);
     }
 
@@ -355,9 +407,9 @@
       border: none;
       border-left: 1px solid rgba(230, 240, 245, 0.22);
       border-radius: 0;
-      padding: 0 12px;
+      padding: 0 calc(12px * var(--ui-scale));
       font-family: inherit;
-      font-size: 10px;
+      font-size: calc(10px * var(--ui-scale));
       cursor: pointer;
     }
 
@@ -375,9 +427,9 @@
       border: none;
       border-bottom: 1px solid rgba(230, 240, 245, 0.12);
       border-radius: 0;
-      padding: 8px 10px;
+      padding: calc(8px * var(--ui-scale)) 10px;
       font-family: inherit;
-      font-size: 10px;
+      font-size: calc(10px * var(--ui-scale));
       letter-spacing: 0.06em;
       display: flex;
       align-items: center;
@@ -401,7 +453,7 @@
     }
 
     .loc-coords {
-      font-size: 8.5px;
+      font-size: calc(8.5px * var(--ui-scale));
       color: rgba(230, 240, 245, 0.42);
     }
 
@@ -414,7 +466,7 @@
 
     .status-bar {
       width: 100%;
-      height: 26px;
+      height: calc(26px * var(--ui-scale));
       background: #A5C9D8;
       color: #000000;
       display: flex;
@@ -430,8 +482,8 @@
       background: transparent;
       color: #000000;
       font-family: inherit;
-      font-size: 11px;
-      line-height: 26px;
+      font-size: calc(11px * var(--ui-scale));
+      line-height: calc(26px * var(--ui-scale));
       font-weight: 500;
       letter-spacing: 0.06em;
       font-variant-numeric: tabular-nums;
@@ -453,8 +505,8 @@
 
     .status-loc {
       flex: 0 0 auto;
-      padding: 0 10px;
-      font-size: 10px;
+      padding: 0 calc(10px * var(--ui-scale));
+      font-size: calc(10px * var(--ui-scale));
       border-right: 1px solid rgba(0, 0, 0, 0.22);
       display: inline-flex;
       align-items: center;
@@ -477,14 +529,14 @@
 
     .status-meta-left {
       justify-self: start;
-      font-size: 9px;
+      font-size: calc(9px * var(--ui-scale));
       color: rgba(0, 0, 0, 0.62);
       letter-spacing: 0.06em;
     }
 
     .status-center {
       justify-self: center;
-      font-size: 11px;
+      font-size: calc(11px * var(--ui-scale));
       color: #000000;
       white-space: nowrap;
       overflow: hidden;
@@ -494,7 +546,7 @@
 
     .status-meta-right {
       justify-self: end;
-      font-size: 9px;
+      font-size: calc(9px * var(--ui-scale));
       color: rgba(0, 0, 0, 0.62);
       letter-spacing: 0.06em;
     }
@@ -547,8 +599,16 @@
 
     <aside id="loc-menu" class="loc-menu" aria-label="Select location" aria-hidden="true">
       <div class="loc-menu-head">
-        <span>LOCATION SELECT</span>
+        <span>LOCATION &amp; DISPLAY</span>
         <span>[ESC]</span>
+      </div>
+      <div class="loc-scale-row" role="group" aria-label="Text and UI scale">
+        <span>TEXT SCALE</span>
+        <div class="loc-scale-group">
+          <button type="button" class="loc-scale-btn active" data-scale="1">1×</button>
+          <button type="button" class="loc-scale-btn" data-scale="1.25">1.25×</button>
+          <button type="button" class="loc-scale-btn" data-scale="1.5">1.5×</button>
+        </div>
       </div>
       <form id="loc-search-form" class="loc-search-row">
         <input id="loc-search-input" type="text" class="loc-input" placeholder="City or lat, lon" autocomplete="off" />
@@ -658,6 +718,28 @@
       const locSearchForm = document.getElementById('loc-search-form');
       const locSearchInput = document.getElementById('loc-search-input');
       const locItems = Array.from(locMenu.querySelectorAll('.loc-item'));
+      const scaleBtns = Array.from(locMenu.querySelectorAll('.loc-scale-btn'));
+      let uiScale = 1;
+      function applyUiScale(val) {
+        const parsed = [1, 1.25, 1.5].includes(Number(val)) ? Number(val) : 1;
+        uiScale = parsed;
+        document.documentElement.style.setProperty('--ui-scale', String(parsed));
+        for (let i = 0; i < scaleBtns.length; i++) {
+          const btn = scaleBtns[i];
+          btn.classList.toggle('active', Number(btn.dataset.scale) === parsed);
+        }
+        try { localStorage.setItem('oled_ui_scale', String(parsed)); } catch (_) {}
+      }
+      try {
+        const savedScale = localStorage.getItem('oled_ui_scale');
+        if (savedScale) applyUiScale(savedScale);
+      } catch (_) {}
+      for (let i = 0; i < scaleBtns.length; i++) {
+        scaleBtns[i].addEventListener('click', (e) => {
+          e.stopPropagation();
+          applyUiScale(scaleBtns[i].dataset.scale);
+        });
+      }
       const gridMetricTabs = document.getElementById('grid-metric-tabs');
       const metricTabBtns = Array.from(gridMetricTabs.querySelectorAll('.metric-tab'));
       const statusLeft = document.getElementById('status-left');
@@ -1795,10 +1877,12 @@
         let x = cx + dx * t;
         let y = cy + dy * t;
         // Keep clear of corner thermal / lat / lon readouts
+        const padX = Math.min(width * 0.36, 82 * uiScale);
+        const padY = Math.min(height * 0.25, 38 * uiScale);
         if (tY <= tX) {
-          x = Math.max(82, Math.min(width - 82, x));
+          x = Math.max(padX, Math.min(width - padX, x));
         } else {
-          y = Math.max(38, Math.min(height - 38, y));
+          y = Math.max(padY, Math.min(height - padY, y));
         }
         el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, -50%)`;
         el.style.opacity = opacity;
@@ -2244,17 +2328,17 @@
 
             ctx.fillStyle = COLOR_BG;
             ctx.beginPath();
-            ctx.arc(sx, sy, 8.5, 0, Math.PI * 2);
+            ctx.arc(sx, sy, 8.5 * uiScale, 0, Math.PI * 2);
             ctx.fill();
 
-            ctx.font = `500 10px ${MONO_FONT}`;
+            ctx.font = `500 ${(10 * uiScale).toFixed(1)}px ${MONO_FONT}`;
             ctx.fillStyle = `rgba(230, 240, 245, ${alpha.toFixed(3)})`;
             ctx.fillText(mk.type, sx, sy);
 
             if (weather.live && typeof mk.val === 'number') {
-              ctx.font = `400 8px ${MONO_FONT}`;
+              ctx.font = `400 ${(8 * uiScale).toFixed(1)}px ${MONO_FONT}`;
               ctx.fillStyle = `rgba(165, 201, 216, ${(alpha * 0.78).toFixed(3)})`;
-              ctx.fillText(String(Math.round(mk.val)), sx, sy + 11.5);
+              ctx.fillText(String(Math.round(mk.val)), sx, sy + 11.5 * uiScale);
             }
           }
         }
