@@ -213,8 +213,9 @@
     .timeline-wrap {
       flex: 0 0 auto;
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
-      gap: 8px;
+      gap: 6px 8px;
       padding: 0 16px 8px 16px;
       background: #000000;
       z-index: 20;
@@ -524,6 +525,7 @@
       display: grid;
       grid-template-columns: 1fr auto 1fr;
       align-items: center;
+      gap: 10px;
       padding: 0 10px;
     }
 
@@ -532,6 +534,7 @@
       font-size: calc(9px * var(--ui-scale));
       color: rgba(0, 0, 0, 0.62);
       letter-spacing: 0.06em;
+      white-space: nowrap;
     }
 
     .status-center {
@@ -549,15 +552,32 @@
       font-size: calc(9px * var(--ui-scale));
       color: rgba(0, 0, 0, 0.62);
       letter-spacing: 0.06em;
+      white-space: nowrap;
     }
 
-    @media (max-width: 480px) {
+    .status-bar.compact .status-meta-left,
+    .status-bar.compact .status-meta-right {
+      display: none;
+    }
+
+    .status-bar.compact .status-main {
+      grid-template-columns: 1fr;
+      gap: 0;
+      padding: 0 8px;
+    }
+
+    .status-bar.compact .status-loc {
+      padding: 0 8px;
+    }
+
+    @media (max-width: 520px) {
       .status-meta-left,
       .status-meta-right {
         display: none;
       }
       .status-main {
         grid-template-columns: 1fr;
+        gap: 0;
         padding: 0 8px;
       }
       .status-loc {
@@ -720,6 +740,12 @@
       const locItems = Array.from(locMenu.querySelectorAll('.loc-item'));
       const scaleBtns = Array.from(locMenu.querySelectorAll('.loc-scale-btn'));
       let uiScale = 1;
+      function updateStatusBarCompact() {
+        const barEl = document.querySelector('.status-bar');
+        if (!barEl) return;
+        const threshold = Math.round(520 * uiScale);
+        barEl.classList.toggle('compact', window.innerWidth < threshold);
+      }
       function applyUiScale(val) {
         const parsed = [1, 1.25, 1.5].includes(Number(val)) ? Number(val) : 1;
         uiScale = parsed;
@@ -728,6 +754,7 @@
           const btn = scaleBtns[i];
           btn.classList.toggle('active', Number(btn.dataset.scale) === parsed);
         }
+        updateStatusBarCompact();
         try { localStorage.setItem('oled_ui_scale', String(parsed)); } catch (_) {}
       }
       try {
@@ -2522,8 +2549,8 @@
 
       function computeGridMetrics() {
         const padX = width < 480 ? 84 : Math.max(120, width * 0.14);
-        const padTop = 98;
-        const padBottom = 118;
+        const padTop = Math.round(92 + 12 * uiScale);
+        const padBottom = Math.round(92 + 28 * uiScale);
         const availW = Math.max(180, width - padX);
         const availH = Math.max(180, height - padTop - padBottom);
 
@@ -2782,12 +2809,16 @@
         }
 
         // 4. Numeric Y-axis scale ticks (left of matrix)
+        // Responsive text scale: honor uiScale while capping so 7 columns stay crisp on narrow phones
+        const colScale = Math.min(uiScale, Math.max(1, pitchX / 42));
+        const sumScale = Math.min(uiScale, Math.max(1, width / 380));
+
         ctx.save();
-        ctx.font = `400 9px ${MONO_FONT}`;
+        ctx.font = `400 ${(9 * colScale).toFixed(1)}px ${MONO_FONT}`;
         ctx.textAlign = 'right';
         ctx.textBaseline = 'middle';
         ctx.fillStyle = 'rgba(230, 240, 245, 0.38)';
-        const axisX = startX - baseR - 14;
+        const axisX = startX - baseR - 12;
         if (grid.scaleMeta && grid.scaleMeta.ticks) {
           for (let i = 0; i < grid.scaleMeta.ticks.length; i++) {
             const tk = grid.scaleMeta.ticks[i];
@@ -2797,9 +2828,9 @@
 
         // 5. Per-day exact values above & below each column + 7 weekdays
         const metric = weather.activeMetric;
-        const topValY = startY - baseR - 10;
-        const subValY = gridBottomY + baseR + 10;
-        const dayY = subValY + 14;
+        const topValY = startY - baseR - Math.round(10 * colScale);
+        const subValY = gridBottomY + baseR + Math.round(10 * colScale);
+        const dayY = subValY + Math.round(14 * colScale);
 
         ctx.textAlign = 'center';
         for (let c = 0; c < GRID_COLS; c++) {
@@ -2808,7 +2839,7 @@
           const x = startX + c * pitchX;
 
           if (d) {
-            ctx.font = `500 9.5px ${MONO_FONT}`;
+            ctx.font = `500 ${(9.5 * colScale).toFixed(1)}px ${MONO_FONT}`;
             ctx.textBaseline = 'bottom';
             ctx.fillStyle = isSel ? COLOR_PRIMARY : 'rgba(230, 240, 245, 0.66)';
             if (metric === 'temp') {
@@ -2819,7 +2850,7 @@
               ctx.fillText(`${Math.round(d.windMax)}`, x, topValY);
             }
 
-            ctx.font = `400 8.5px ${MONO_FONT}`;
+            ctx.font = `400 ${(8.5 * colScale).toFixed(1)}px ${MONO_FONT}`;
             ctx.textBaseline = 'top';
             ctx.fillStyle = isSel ? COLOR_ICE : 'rgba(230, 240, 245, 0.38)';
             if (metric === 'temp') {
@@ -2831,31 +2862,32 @@
             }
           }
 
-          ctx.font = `400 9.5px ${MONO_FONT}`;
+          ctx.font = `400 ${(9.5 * colScale).toFixed(1)}px ${MONO_FONT}`;
           ctx.textBaseline = 'top';
           ctx.fillStyle = isSel ? COLOR_PRIMARY : 'rgba(230, 240, 245, 0.44)';
           ctx.fillText(d ? d.dayShort : `D+${c}`, x, dayY);
           if (isSel) {
             ctx.fillStyle = metric === 'temp' ? COLOR_ORANGE : COLOR_ICE;
-            ctx.fillRect(x - 7, dayY + 13, 14, 1);
+            ctx.fillRect(x - 7, dayY + Math.round(13 * colScale), 14, 1);
           }
         }
 
-        // 6. Selected-day full English readout (all 3 metrics always visible)
+        // 6. Selected-day full English readout (all 3 metrics always visible, never clips)
         const selDay = weather.daily && weather.daily[weather.selectedDay];
-        ctx.font = `400 10px ${MONO_FONT}`;
+        ctx.font = `400 ${(10 * sumScale).toFixed(1)}px ${MONO_FONT}`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'top';
-        const summaryY = dayY + 23;
+        const summaryY = dayY + Math.round(22 * colScale);
+        const maxSummaryW = Math.max(180, width - 28);
         if (selDay) {
           ctx.fillStyle = 'rgba(230, 240, 245, 0.84)';
-          const line = width < 440
-            ? `${selDay.dayShort} ${selDay.dayNum} · ${selDay.condLabel} · RAIN ${selDay.precipProb}% · WIND ${Math.round(selDay.windMax)} ${selDay.windCompass}`
+          const line = width < 460 * sumScale
+            ? `${selDay.dayShort} ${selDay.dayNum} · ${selDay.condLabel} · ${selDay.precipProb}% · ${Math.round(selDay.windMax)} ${selDay.windCompass}`
             : `${selDay.dayShort} ${selDay.dayNum} · ${selDay.condLabel} · RAIN ${selDay.precipSum.toFixed(1)}mm (${selDay.precipProb}%) · WIND ${Math.round(selDay.windMax)} km/h ${selDay.windCompass}`;
-          ctx.fillText(line, width * 0.5, summaryY);
+          ctx.fillText(line, width * 0.5, summaryY, maxSummaryW);
         } else {
           ctx.fillStyle = 'rgba(230, 240, 245, 0.45)';
-          ctx.fillText('7-DAY FORECAST MATRIX · SYNCING...', width * 0.5, summaryY);
+          ctx.fillText('7-DAY FORECAST MATRIX · SYNCING...', width * 0.5, summaryY, maxSummaryW);
         }
         ctx.restore();
       }
@@ -3293,6 +3325,7 @@
         canvas.width = bw;
         canvas.height = bh;
         ctx.setTransform(bw / width, 0, 0, bh / height, 0, 0);
+        updateStatusBarCompact();
       }
 
       function resize() {
