@@ -105,6 +105,8 @@
 
     .hud-cardinal {
       position: absolute;
+      top: 0;
+      left: 0;
       font-size: 10px;
       line-height: 1;
       font-weight: 400;
@@ -113,36 +115,26 @@
       display: flex;
       align-items: center;
       justify-content: center;
+      will-change: transform, opacity;
+      transition: opacity 0.15s linear;
     }
 
     .hud-n {
-      top: 16px;
-      left: 50%;
-      transform: translateX(-50%);
       flex-direction: column;
       gap: 4px;
     }
 
     .hud-s {
-      bottom: 12px;
-      left: 50%;
-      transform: translateX(-50%);
       flex-direction: column-reverse;
       gap: 4px;
     }
 
     .hud-w {
-      top: 50%;
-      left: 16px;
-      transform: translateY(-50%);
       flex-direction: row;
       gap: 5px;
     }
 
     .hud-e {
-      top: 50%;
-      right: 16px;
-      transform: translateY(-50%);
       flex-direction: row-reverse;
       gap: 5px;
     }
@@ -533,10 +525,10 @@
         <div id="hud-lat" class="hud-readout hud-bl">35°59'28.9"S</div>
         <div id="hud-lon" class="hud-readout hud-br">59°18'5.6"W</div>
 
-        <div class="hud-cardinal hud-n"><span>N</span><span class="tick-v"></span></div>
-        <div class="hud-cardinal hud-s"><span>S</span><span class="tick-v"></span></div>
-        <div class="hud-cardinal hud-w"><span>W</span><span class="tick-h"></span></div>
-        <div class="hud-cardinal hud-e"><span>E</span><span class="tick-h"></span></div>
+        <div id="hud-n" class="hud-cardinal hud-n"><span>N</span></div>
+        <div id="hud-s" class="hud-cardinal hud-s"><span>S</span></div>
+        <div id="hud-w" class="hud-cardinal hud-w"><span>W</span></div>
+        <div id="hud-e" class="hud-cardinal hud-e"><span>E</span></div>
       </div>
 
       <div id="grid-metric-tabs" class="metric-tabs" role="tablist" aria-label="7-Day forecast metric">
@@ -651,6 +643,10 @@
       const hudFahrenheit = document.getElementById('hud-fahrenheit');
       const hudLat = document.getElementById('hud-lat');
       const hudLon = document.getElementById('hud-lon');
+      const hudN = document.getElementById('hud-n');
+      const hudS = document.getElementById('hud-s');
+      const hudW = document.getElementById('hud-w');
+      const hudE = document.getElementById('hud-e');
       const statusBar = document.getElementById('mode-toggle-bar');
       const locAlignBtn = document.getElementById('loc-align-btn');
       const wxTimeline = document.getElementById('wx-timeline');
@@ -1764,6 +1760,79 @@
         }
       }
 
+      function positionCardinalOnEdge(el, dx, dy, cx, cy, halfW, halfH, opacity) {
+        const tX = Math.abs(dx) > 1e-4 ? halfW / Math.abs(dx) : Infinity;
+        const tY = Math.abs(dy) > 1e-4 ? halfH / Math.abs(dy) : Infinity;
+        const t = Math.min(tX, tY);
+        let x = cx + dx * t;
+        let y = cy + dy * t;
+        // Keep clear of corner thermal / lat / lon readouts
+        if (tY <= tX) {
+          x = Math.max(82, Math.min(width - 82, x));
+        } else {
+          y = Math.max(38, Math.min(height - 38, y));
+        }
+        el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, -50%)`;
+        el.style.opacity = opacity;
+      }
+
+      function updateCompassRose(drawRingTicks = false, cx = width * 0.5, cy = height * 0.5, R = 0) {
+        if (width < 1 || height < 1) return;
+        const halfW = Math.max(20, width * 0.5 - 16);
+        const halfH = Math.max(20, height * 0.5 - 16);
+
+        if (activeMode !== 'globe') {
+          positionCardinalOnEdge(hudN, 0, -1, width * 0.5, height * 0.5, halfW, halfH, '0.45');
+          positionCardinalOnEdge(hudE, 1, 0, width * 0.5, height * 0.5, halfW, halfH, '0.45');
+          positionCardinalOnEdge(hudS, 0, 1, width * 0.5, height * 0.5, halfW, halfH, '0.45');
+          positionCardinalOnEdge(hudW, -1, 0, width * 0.5, height * 0.5, halfW, halfH, '0.45');
+          return;
+        }
+
+        // Project world North Pole [0, 1, 0] into camera plane (+x right, +y down)
+        const m = globe.rot;
+        const dxN = m[1];
+        const dyN = -m[4];
+        const mag = Math.hypot(dxN, dyN);
+
+        // Fade smoothly when staring straight down at exact North/South Pole
+        const op = mag < 0.06 ? '0.22' : mag < 0.16 ? (0.22 + ((mag - 0.06) / 0.10) * 0.78).toFixed(2) : '1';
+        const uxN = mag > 1e-4 ? dxN / mag : 0;
+        const uyN = mag > 1e-4 ? dyN / mag : -1;
+        const uxE = -uyN;
+        const uyE = uxN;
+
+        positionCardinalOnEdge(hudN, uxN, uyN, width * 0.5, height * 0.5, halfW, halfH, op);
+        positionCardinalOnEdge(hudE, uxE, uyE, width * 0.5, height * 0.5, halfW, halfH, op);
+        positionCardinalOnEdge(hudS, -uxN, -uyN, width * 0.5, height * 0.5, halfW, halfH, op);
+        positionCardinalOnEdge(hudW, -uxE, -uyE, width * 0.5, height * 0.5, halfW, halfH, op);
+
+        // Subtle matching cardinal ticks right on the globe ring itself
+        if (drawRingTicks && R > 20 && mag >= 0.06) {
+          const dirs = [
+            [uxN, uyN, true],
+            [uxE, uyE, false],
+            [-uxN, -uyN, false],
+            [-uxE, -uyE, false],
+          ];
+          ctx.save();
+          ctx.lineWidth = 1;
+          for (let i = 0; i < 4; i++) {
+            const [dx, dy, isNorth] = dirs[i];
+            const inner = R + 3;
+            const outer = R + (isNorth ? 9 : 6);
+            ctx.strokeStyle = isNorth
+              ? 'rgba(165, 201, 216, 0.85)'
+              : 'rgba(230, 240, 245, 0.28)';
+            ctx.beginPath();
+            ctx.moveTo(cx + dx * inner, cy + dy * inner);
+            ctx.lineTo(cx + dx * outer, cy + dy * outer);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+      }
+
       function updateTelemetryHUD() {
         const { latDeg, lonDeg } = getCenterLatLon();
         hudLat.textContent = formatDMS(latDeg, 'N', 'S');
@@ -2124,6 +2193,9 @@
         ctx.arc(cx, cy, R + 1, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
+
+        // Dynamic rotating compass rose aligned with true geographic North
+        updateCompassRose(true, cx, cy, R);
 
         // 4. Floating H and L synoptic pressure markers inside the globe
         ctx.save();
@@ -3134,6 +3206,7 @@
           }
           renderGlobe(dt);
         } else {
+          updateCompassRose(false);
           renderDotGrid(dt);
         }
 
