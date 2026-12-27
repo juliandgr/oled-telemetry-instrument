@@ -749,9 +749,9 @@
       // =========================================================================
       // LIVE OPEN-METEO GLOBAL 7-DAY BAROMETRIC & THERMAL SIMULATION ENGINE
       // =========================================================================
-      const WX_SIM_LATS = [-75, -60, -45, -30, -15, 0, 15, 30, 45, 60, 75];
-      const WX_SIM_LONS = [-170, -150, -130, -110, -90, -70, -50, -30, -10, 10, 30, 50, 70, 90, 110, 130, 150, 170];
-      const WX_CACHE_KEY = 'oled_wx_7d_v4';
+      const WX_SIM_LATS = [-78, -66, -54, -42, -30, -18, -6, 6, 18, 30, 42, 54, 66, 78];
+      const WX_SIM_LONS = Array.from({ length: 36 }, (_, i) => -175 + i * 10);
+      const WX_CACHE_KEY = 'oled_wx_7d_v5';
       const WX_CACHE_TTL_MS = 30 * 60 * 1000; // 30 min cache for fresher live conditions
       const WX_REFRESH_MS = 30 * 60 * 1000;
       const SIM_FRAME_COUNT = 28; // 7 days * 4 synoptic frames/day (every 6h from current UTC hour)
@@ -763,7 +763,7 @@
         updatedUtc: '',
         samples: null,        // Current interpolated [{ x, y, z, wArea, p, t, c }]
         frames: null,         // Array of 28 synoptic frames: { timeIso, label, pArr[], tArr[], cArr[], wxArr[], wyArr[], wzArr[] }
-        coords: null,         // Static 200 unit-sphere coordinates [{ x, y, z, wArea }]
+        coords: null,         // Static 506 unit-sphere coordinates [{ x, y, z, wArea }]
         simFrame: 0,          // Continuous float [0..27]
         lastBuiltFrame: -1,
         playing: false,
@@ -815,7 +815,7 @@
       }
 
       // Isotropic 3D spherical Gaussian kernel (C-infinity smooth across North/South poles & antimeridian)
-      const INV_2SIGMA2 = 1 / (2 * 0.22 * 0.22);
+      const INV_2SIGMA2 = 1 / (2 * 0.155 * 0.155);
 
       function sampleSphericalPressureVec(x, y, z) {
         if (!weather.samples) return sampleFallbackPressure(x, y, z);
@@ -916,7 +916,7 @@
         return [wx * s, wy * s, wz * s];
       }
 
-      const INV_2CLD_SIGMA2 = 1 / (2 * 0.17 * 0.17);
+      const INV_2CLD_SIGMA2 = 1 / (2 * 0.125 * 0.125);
 
       function sampleFallbackCloud(x, y, z) {
         const p = sampleFallbackPressure(x, y, z);
@@ -945,7 +945,7 @@
         const coords = weather.coords;
 
         // Precompute static Gaussian weight matrices once:
-        // wider sigma (0.33) for smooth synoptic isobars, tighter sigma (0.21) for crisp cloud decks
+        // sigma=0.155 for sharp synoptic isobars, sigma=0.125 for crisp cloud decks & wind vectors
         const weightsP = new Array(nV);
         const weightsC = new Array(nV);
         for (let vi = 0; vi < nV; vi++) {
@@ -957,13 +957,13 @@
             const c = coords[ci];
             const dx = vx - c.x, dy = vy - c.y, dz = vz - c.z;
             const d2 = dx * dx + dy * dy + dz * dz;
-            if (d2 > 1.55) continue;
+            if (d2 > 0.72) continue;
             const wp = c.wArea * Math.exp(-d2 * INV_2SIGMA2);
             idxsP.push(ci);
             wsP.push(wp);
             sumWP += wp;
 
-            if (d2 <= 0.85) {
+            if (d2 <= 0.42) {
               const wc = c.wArea * Math.exp(-d2 * INV_2CLD_SIGMA2);
               idxsC.push(ci);
               wsC.push(wc);
@@ -1125,12 +1125,33 @@
         applySimFrame(weather.simFrame, 3);
       }
 
+      async function fetchCoordsChunked(coords, modelParam) {
+        const CHUNK_SIZE = 128;
+        const chunks = [];
+        for (let i = 0; i < coords.length; i += CHUNK_SIZE) {
+          chunks.push(coords.slice(i, i + CHUNK_SIZE));
+        }
+        const results = await Promise.all(chunks.map(async (chunk) => {
+          const lats = chunk.map((p) => p[0]).join(',');
+          const lons = chunk.map((p) => p[1]).join(',');
+          const url = `https://api.open-meteo.com/v1/forecast?latitude=${lats}&longitude=${lons}&hourly=pressure_msl,temperature_2m,cloud_cover,wind_speed_10m,wind_direction_10m&forecast_days=8&timezone=GMT${modelParam}`;
+          const res = await fetch(url);
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const j = await res.json();
+          if (!Array.isArray(j) || j.length !== chunk.length) {
+            throw new Error('Incomplete chunk');
+          }
+          return j;
+        }));
+        return results.flat();
+      }
+
       async function fetchGlobalWeather() {
-        // 11x18 global grid + true North & South pole samples (200 points in 1 request!)
+        // 14x36 global grid + true North & South pole samples (506 points, 12°x10° spacing!)
         const coords = [];
         for (let r = 0; r < WX_SIM_LATS.length; r++) {
           for (let c = 0; c < WX_SIM_LONS.length; c++) {
-            coords.push([WX_SIM_LATS[r], WX_SIM_LONS[c], Math.max(0.22, Math.cos(WX_SIM_LATS[r] * DEG2RAD))]);
+            coords.push([WX_SIM_LATS[r], WX_SIM_LONS[c], Math.max(0.18, Math.cos(WX_SIM_LATS[r] * DEG2RAD))]);
           }
         }
         coords.push([-89.9, 0, 0.85]);
@@ -1153,30 +1174,14 @@
         updateStatusBarText();
 
         try {
-          const lats = coords.map((p) => p[0]).join(',');
-          const lons = coords.map((p) => p[1]).join(',');
-          const base = `https://api.open-meteo.com/v1/forecast?latitude=${lats}&longitude=${lons}&hourly=pressure_msl,temperature_2m,cloud_cover,wind_speed_10m,wind_direction_10m&forecast_days=8&timezone=GMT`;
-
           // Prefer ECMWF IFS 0.25° (same model family as Windy.com), fall back cleanly to default
           let data = null;
           let modelName = 'ecmwf';
           try {
-            const resEcmwf = await fetch(`${base}&models=ecmwf_ifs025`);
-            if (resEcmwf.ok) {
-              const j = await resEcmwf.json();
-              if (Array.isArray(j) && j.length === coords.length) data = j;
-            }
-          } catch (_) {}
-
-          if (!data) {
+            data = await fetchCoordsChunked(coords, '&models=ecmwf_ifs025');
+          } catch (_) {
             modelName = 'live';
-            const resDef = await fetch(base);
-            if (!resDef.ok) throw new Error(`HTTP ${resDef.status}`);
-            const j = await resDef.json();
-            if (!Array.isArray(j) || j.length !== coords.length) {
-              throw new Error('Incomplete 7-day grid');
-            }
-            data = j;
+            data = await fetchCoordsChunked(coords, '');
           }
 
           const refTimes = data[0]?.hourly?.time || [];
