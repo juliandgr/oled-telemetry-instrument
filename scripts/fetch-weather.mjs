@@ -4,8 +4,32 @@ import path from 'node:path';
 const DEG2RAD = Math.PI / 180;
 const DAY_NAMES_EN = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
 const SIM_FRAME_COUNT = 28; // 7 days * 4 synoptic frames/day (every 6h)
-const WX_SIM_LATS = [-78, -66, -54, -42, -30, -18, -6, 6, 18, 30, 42, 54, 66, 78];
-const WX_SIM_LONS = Array.from({ length: 36 }, (_, i) => -175 + i * 10);
+
+const MODEL_CONFIG = {
+  ecmwf: {
+    apiParam: '&models=ecmwf_ifs025',
+    file: 'weather-grid-ecmwf.json',
+    alias: 'weather-grid.json',
+    label: 'ECMWF IFS 0.25°',
+  },
+  gfs: {
+    apiParam: '&models=gfs_seamless',
+    file: 'weather-grid-gfs.json',
+    alias: null,
+    label: 'NOAA GFS',
+  },
+  icon: {
+    apiParam: '&models=icon_seamless',
+    file: 'weather-grid-icon.json',
+    alias: null,
+    label: 'DWD ICON',
+  },
+};
+
+// 21 x 48 + 2 poles = 1,010 points (8° lat x 7.5° lon)
+// Includes exact US East Coast / Nor'easter track nodes: (40°N, -75°W), (40°N, -67.5°W), (32°N, -75°W)
+const WX_SIM_LATS = Array.from({ length: 21 }, (_, i) => -80 + i * 8);
+const WX_SIM_LONS = Array.from({ length: 48 }, (_, i) => -180 + i * 7.5);
 
 function buildCoords() {
   const coords = [];
@@ -14,12 +38,12 @@ function buildCoords() {
       coords.push([
         WX_SIM_LATS[r],
         WX_SIM_LONS[c],
-        Number(Math.max(0.18, Math.cos(WX_SIM_LATS[r] * DEG2RAD)).toFixed(4)),
+        Number(Math.max(0.14, Math.cos(WX_SIM_LATS[r] * DEG2RAD)).toFixed(4)),
       ]);
     }
   }
-  coords.push([-89.9, 0, 0.85]);
-  coords.push([89.9, 0, 0.85]);
+  coords.push([-89.9, 0, 0.80]);
+  coords.push([89.9, 0, 0.80]);
   return coords;
 }
 
@@ -32,50 +56,78 @@ function formatFrameUtcLabel(isoStr) {
   return `${dayName} ${String(d).padStart(2, '0')} ${tPart.slice(0, 2)}z`;
 }
 
+async function sleep(ms) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
 async function fetchChunks(coords, modelParam) {
-  const CHUNK_SIZE = 128; // 506 pts -> 4 chunks under Open-Meteo's 600 calls/min limit
+  const CHUNK_SIZE = 128; // 1,010 pts -> 8 chunks
   const chunks = [];
   for (let i = 0; i < coords.length; i += CHUNK_SIZE) {
     chunks.push(coords.slice(i, i + CHUNK_SIZE));
   }
+
   const out = [];
+  let callsThisMinute = 0;
+
   for (let i = 0; i < chunks.length; i++) {
     const chunk = chunks[i];
+    // Respect Open-Meteo's 600 calls/min limit strictly by pausing 65s before exceeding ~512 calls
+    if (callsThisMinute + chunk.length > 520) {
+      console.log(`Pausing 65s before chunk ${i + 1}/${chunks.length} to respect 600/min API limit...`);
+      await sleep(65000);
+      callsThisMinute = 0;
+    }
+
     const lats = chunk.map((p) => p[0]).join(',');
     const lons = chunk.map((p) => p[1]).join(',');
     const url = `https://api.open-meteo.com/v1/forecast?latitude=${lats}&longitude=${lons}&hourly=pressure_msl,temperature_2m,cloud_cover,wind_speed_10m,wind_direction_10m&forecast_days=8&timezone=GMT${modelParam}`;
-    const res = await fetch(url);
+
+    let res = await fetch(url);
+    // One automatic retry if a minute-level 429 occurs
+    if (res.status === 429) {
+      const body = await res.text().catch(() => '');
+      if (/minutely/i.test(body)) {
+        console.warn(`Chunk ${i} hit minutely 429, waiting 65s and retrying once...`);
+        await sleep(65000);
+        callsThisMinute = 0;
+        res = await fetch(url);
+      } else {
+        const err = new Error(`Chunk ${i} HTTP 429: ${body.slice(0, 200)}`);
+        err.status = 429;
+        throw err;
+      }
+    }
+
     if (!res.ok) {
       const body = await res.text().catch(() => '');
       const err = new Error(`Chunk ${i} HTTP ${res.status}: ${body.slice(0, 200)}`);
       err.status = res.status;
       throw err;
     }
+
     const j = await res.json();
     if (!Array.isArray(j) || j.length !== chunk.length) {
       throw new Error(`Chunk ${i} incomplete (${Array.isArray(j) ? j.length : 'non-array'} vs ${chunk.length})`);
     }
     out.push(...j);
-    if (i < chunks.length - 1) {
-      await new Promise((r) => setTimeout(r, 1200));
-    }
+    callsThisMinute += chunk.length;
+    console.log(`  Chunk ${i + 1}/${chunks.length} OK (${chunk.length} pts)`);
+    if (i < chunks.length - 1) await sleep(1500);
   }
   return out;
 }
 
 async function main() {
-  const coords = buildCoords();
-  let data = null;
-  let model = 'ecmwf';
-  try {
-    console.log(`Fetching ${coords.length} pts (ECMWF IFS 0.25°)...`);
-    data = await fetchChunks(coords, '&models=ecmwf_ifs025');
-  } catch (err) {
-    if (err && err.status === 429) throw err;
-    console.warn('ECMWF fetch failed, falling back to default Open-Meteo model:', err.message);
-    model = 'live';
-    data = await fetchChunks(coords, '');
+  const argModel = (process.argv[2] || 'ecmwf').toLowerCase();
+  const cfg = MODEL_CONFIG[argModel];
+  if (!cfg) {
+    throw new Error(`Unknown model "${argModel}". Expected one of: ${Object.keys(MODEL_CONFIG).join(', ')}`);
   }
+
+  const coords = buildCoords();
+  console.log(`Fetching ${coords.length} pts for ${cfg.label} (${argModel})...`);
+  const data = await fetchChunks(coords, cfg.apiParam);
 
   const refTimes = data[0]?.hourly?.time || [];
   const nowIsoHour = new Date().toISOString().slice(0, 13) + ':00';
@@ -131,14 +183,23 @@ async function main() {
   const payload = {
     ts: Date.now(),
     updatedUtc,
-    model,
+    model: argModel,
     coords,
     frames,
   };
 
-  const outPath = path.join(process.cwd(), 'weather-grid.json');
-  fs.writeFileSync(outPath, JSON.stringify(payload));
-  console.log(`Wrote ${outPath} (${(fs.statSync(outPath).size / 1024).toFixed(1)} KB, model=${model}, updatedUtc=${updatedUtc})`);
+  const outDir = process.env.OUT_DIR ? path.resolve(process.env.OUT_DIR) : process.cwd();
+  fs.mkdirSync(outDir, { recursive: true });
+  const outPath = path.join(outDir, cfg.file);
+  const serialized = JSON.stringify(payload);
+  fs.writeFileSync(outPath, serialized);
+  console.log(`Wrote ${outPath} (${(serialized.length / 1024).toFixed(1)} KB, model=${argModel}, pts=${coords.length}, updatedUtc=${updatedUtc})`);
+
+  if (cfg.alias) {
+    const aliasPath = path.join(outDir, cfg.alias);
+    fs.writeFileSync(aliasPath, serialized);
+    console.log(`Updated alias ${aliasPath}`);
+  }
 }
 
 main().catch((err) => {

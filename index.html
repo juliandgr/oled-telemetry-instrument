@@ -613,6 +613,7 @@
     <div id="wx-timeline" class="timeline-wrap" aria-label="7-day weather simulation timeline">
       <button id="tl-play-btn" type="button" class="tl-play" aria-label="Play or pause 7-day simulation">▶</button>
       <button id="tl-layer-btn" type="button" class="tl-play" style="width:auto;padding:0 7px;" aria-label="Cycle globe layer between isobars, cloud dots, both, and wind vectors" title="Toggle Isobars / Clouds / Wind (C)">ISO</button>
+      <button id="tl-model-btn" type="button" class="tl-play" style="width:auto;padding:0 7px;" aria-label="Cycle global weather model between ECMWF, GFS, and ICON" title="Switch Weather Model (M)">ECMWF</button>
       <input id="tl-slider" type="range" class="tl-slider" min="0" max="27" step="0.05" value="0" aria-label="Scrub 7-day synoptic forecast hour" />
       <span id="tl-label" class="tl-label">+00h · LIVE</span>
     </div>
@@ -636,6 +637,14 @@
         <div class="loc-scale-group">
           <button type="button" class="loc-scale-btn loc-unit-btn active" data-unit="metric">METRIC</button>
           <button type="button" class="loc-scale-btn loc-unit-btn" data-unit="imperial">IMPERIAL</button>
+        </div>
+      </div>
+      <div class="loc-scale-row" role="group" aria-label="Global forecast model">
+        <span>MODEL</span>
+        <div class="loc-scale-group">
+          <button type="button" class="loc-scale-btn loc-model-btn active" data-model="ecmwf">ECMWF</button>
+          <button type="button" class="loc-scale-btn loc-model-btn" data-model="gfs">GFS</button>
+          <button type="button" class="loc-scale-btn loc-model-btn" data-model="icon">ICON</button>
         </div>
       </div>
       <form id="loc-search-form" class="loc-search-row">
@@ -740,6 +749,7 @@
       const wxTimeline = document.getElementById('wx-timeline');
       const tlPlayBtn = document.getElementById('tl-play-btn');
       const tlLayerBtn = document.getElementById('tl-layer-btn');
+      const tlModelBtn = document.getElementById('tl-model-btn');
       const tlSlider = document.getElementById('tl-slider');
       const tlLabel = document.getElementById('tl-label');
       const locMenu = document.getElementById('loc-menu');
@@ -748,6 +758,10 @@
       const locItems = Array.from(locMenu.querySelectorAll('.loc-item'));
       const scaleBtns = Array.from(locMenu.querySelectorAll('.loc-scale-btn[data-scale]'));
       const unitBtns = Array.from(locMenu.querySelectorAll('.loc-unit-btn[data-unit]'));
+      const modelBtns = Array.from(locMenu.querySelectorAll('.loc-model-btn[data-model]'));
+      const MODEL_ORDER = ['ecmwf', 'gfs', 'icon'];
+      const modelDataCache = {}; // in-memory cache per model for 0ms instant toggle
+      let selectedModel = 'ecmwf';
       let userScale = 2; // '1' | '1.25' | '1.5' | '2' (defaults to 2x!)
       let uiScale = 2;   // Effective responsive scale capped cleanly on narrow phones
       let unitSystem = 'metric'; // 'metric' | 'imperial'
@@ -757,6 +771,21 @@
       const toRain = (mm) => (isImp() ? mm / 25.4 : mm);
       const fmtPress = (hpa) => (isImp() ? `${(hpa * 0.02953).toFixed(2)} inHg` : `${hpa.toFixed(1)} hPa`);
 
+      function updateModelButtonsUI() {
+        const up = selectedModel.toUpperCase();
+        if (tlModelBtn) tlModelBtn.textContent = up;
+        for (let i = 0; i < modelBtns.length; i++) {
+          modelBtns[i].classList.toggle('active', modelBtns[i].dataset.model === selectedModel);
+        }
+      }
+      function applyWeatherModel(nextModel, shouldFetch = true) {
+        selectedModel = MODEL_ORDER.includes(nextModel) ? nextModel : 'ecmwf';
+        updateModelButtonsUI();
+        try { localStorage.setItem('oled_model', selectedModel); } catch (_) {}
+        if (shouldFetch && typeof fetchGlobalWeather === 'function') {
+          fetchGlobalWeather(selectedModel);
+        }
+      }
       function computeEffectiveScale(chosen) {
         const vw = window.innerWidth || 1024;
         const maxAuto = vw < 400 ? 1.38 : vw < 520 ? 1.52 : vw < 680 ? 1.72 : 2.0;
@@ -807,8 +836,12 @@
         applyUiScale(savedScale ? savedScale : 2);
         const savedUnit = localStorage.getItem('oled_units');
         if (savedUnit) applyUnitSystem(savedUnit, false);
+        const savedModel = localStorage.getItem('oled_model');
+        if (savedModel && MODEL_ORDER.includes(savedModel)) selectedModel = savedModel;
+        updateModelButtonsUI();
       } catch (_) {
         applyUiScale(2);
+        updateModelButtonsUI();
       }
       for (let i = 0; i < scaleBtns.length; i++) {
         scaleBtns[i].addEventListener('click', (e) => {
@@ -820,6 +853,18 @@
         unitBtns[i].addEventListener('click', (e) => {
           e.stopPropagation();
           applyUnitSystem(unitBtns[i].dataset.unit, true);
+        });
+      }
+      for (let i = 0; i < modelBtns.length; i++) {
+        modelBtns[i].addEventListener('click', (e) => {
+          e.stopPropagation();
+          applyWeatherModel(modelBtns[i].dataset.model, true);
+        });
+      }
+      if (tlModelBtn) {
+        tlModelBtn.addEventListener('click', () => {
+          const next = MODEL_ORDER[(MODEL_ORDER.indexOf(selectedModel) + 1) % MODEL_ORDER.length];
+          applyWeatherModel(next, true);
         });
       }
       const gridMetricTabs = document.getElementById('grid-metric-tabs');
@@ -1108,8 +1153,15 @@
         const nC = weather.coords.length;
         const coords = weather.coords;
 
-        // Precompute static Gaussian weight matrices once:
-        // sigma=0.145 for crisp synoptic cyclones/nor'easters, sigma=0.115 for clouds & wind
+        // Auto-adapt Gaussian smoothing to grid resolution (tighter for 1,010+ pt static models)
+        const isHiRes = nC >= 800;
+        const sigmaP = isHiRes ? 0.11 : 0.145;
+        const sigmaC = isHiRes ? 0.095 : 0.115;
+        const inv2SP = 1 / (2 * sigmaP * sigmaP);
+        const inv2SC = 1 / (2 * sigmaC * sigmaC);
+        const cutP = isHiRes ? 0.36 : 0.65;
+        const cutC = isHiRes ? 0.24 : 0.38;
+
         const weightsP = new Array(nV);
         const weightsC = new Array(nV);
         for (let vi = 0; vi < nV; vi++) {
@@ -1121,14 +1173,14 @@
             const c = coords[ci];
             const dx = vx - c.x, dy = vy - c.y, dz = vz - c.z;
             const d2 = dx * dx + dy * dy + dz * dz;
-            if (d2 > 0.65) continue;
-            const wp = c.wArea * Math.exp(-d2 * INV_2SIGMA2);
+            if (d2 > cutP) continue;
+            const wp = c.wArea * Math.exp(-d2 * inv2SP);
             idxsP.push(ci);
             wsP.push(wp);
             sumWP += wp;
 
-            if (d2 <= 0.38) {
-              const wc = c.wArea * Math.exp(-d2 * INV_2CLD_SIGMA2);
+            if (d2 <= cutC) {
+              const wc = c.wArea * Math.exp(-d2 * inv2SC);
               idxsC.push(ci);
               wsC.push(wc);
               sumWC += wc;
@@ -1319,8 +1371,18 @@
         return out;
       }
 
-      async function fetchGlobalWeather() {
-        // 14x36 global grid + true North & South pole samples (506 points, 12°x10° spacing!)
+      async function fetchGlobalWeather(requestedModel) {
+        const modelKey = MODEL_ORDER.includes(requestedModel) ? requestedModel : selectedModel;
+
+        // Instant 0ms switch if already loaded in memory
+        if (modelDataCache[modelKey]) {
+          const cached = modelDataCache[modelKey];
+          hydrateGlobalPayload(cached.coords, cached.frames, cached.updatedUtc, cached.model || modelKey);
+          showStatusNotice(`model: ${modelKey.toUpperCase()} · ${cached.coords.length} pts`, 1800);
+          return;
+        }
+
+        // 14x36 fallback grid + true North & South pole samples (506 points)
         const coords = [];
         for (let r = 0; r < WX_SIM_LATS.length; r++) {
           for (let c = 0; c < WX_SIM_LONS.length; c++) {
@@ -1330,23 +1392,42 @@
         coords.push([-89.9, 0, 0.85]);
         coords.push([89.9, 0, 0.85]);
 
-        // 0. Prefer same-origin static weather-grid.json updated by GitHub Actions every 3h
+        // 0. Prefer same-origin static weather-grid-<model>.json updated by GitHub Actions
         // Zero Open-Meteo quota usage on mobile CGNAT IPs, instant load, never hits HTTP 429!
-        try {
-          const bucket = Math.floor(Date.now() / 600000);
-          const staticRes = await fetch(`./weather-grid.json?t=${bucket}`);
-          if (staticRes.ok) {
-            const sj = await staticRes.json();
-            if (sj && Array.isArray(sj.frames) && sj.frames.length >= 2 && Array.isArray(sj.coords) && sj.coords.length >= 100) {
-              try {
-                localStorage.setItem(WX_CACHE_KEY, JSON.stringify({ ts: Date.now(), updatedUtc: sj.updatedUtc, model: sj.model || 'ecmwf', frames: sj.frames }));
-              } catch (_) {}
-              hydrateGlobalPayload(sj.coords, sj.frames, sj.updatedUtc || 'live', sj.model || 'ecmwf');
-              scheduleExactPointFetch();
-              return;
+        const bucket = Math.floor(Date.now() / 600000);
+        const candidates = modelKey === 'ecmwf'
+          ? [`./weather-grid-ecmwf.json?t=${bucket}`, `./weather-grid.json?t=${bucket}`]
+          : [`./weather-grid-${modelKey}.json?t=${bucket}`];
+
+        for (let ci = 0; ci < candidates.length; ci++) {
+          try {
+            const staticRes = await fetch(candidates[ci]);
+            if (staticRes.ok) {
+              const sj = await staticRes.json();
+              if (sj && Array.isArray(sj.frames) && sj.frames.length >= 2 && Array.isArray(sj.coords) && sj.coords.length >= 100) {
+                const payload = {
+                  coords: sj.coords,
+                  frames: sj.frames,
+                  updatedUtc: sj.updatedUtc || 'live',
+                  model: sj.model || modelKey,
+                };
+                modelDataCache[modelKey] = payload;
+                if (modelKey === selectedModel) {
+                  hydrateGlobalPayload(payload.coords, payload.frames, payload.updatedUtc, payload.model);
+                  showStatusNotice(`model: ${payload.model.toUpperCase()} · ${payload.coords.length} pts`, 2000);
+                  scheduleExactPointFetch();
+                }
+                return;
+              }
             }
-          }
-        } catch (_) {}
+          } catch (_) {}
+        }
+
+        // If switching to a non-default model whose static file isn't published yet, notify clearly
+        if (modelKey !== 'ecmwf' && weather.live) {
+          showStatusNotice(`${modelKey.toUpperCase()} updating · try again`, 3200);
+          return;
+        }
 
         // 1. Try localStorage cache next to protect Open-Meteo daily quota
         try {
@@ -1973,7 +2054,8 @@
           const p = useExact ? weather.exactPoint.pressure : sampleLivePressureAtLatLon(latDeg, lonDeg);
           const atUserLoc = globe.userLoc &&
             Math.hypot(globe.userLoc.lat - latDeg, globe.userLoc.lon - lonDeg) < 2.0;
-          const prefix = atUserLoc ? 'loc' : (weather.model === 'ecmwf' ? 'wx ecmwf' : 'wx live');
+          const mLabel = ['ecmwf', 'gfs', 'icon'].includes(weather.model) ? `wx ${weather.model}` : 'wx live';
+          const prefix = atUserLoc ? 'loc' : mLabel;
           const utcSuffix = weather.updatedUtc ? ` · ${weather.updatedUtc}` : '';
           statusText.textContent = `${prefix} · ${fmtPress(p)}${utcSuffix}`;
         } else if (weather.syncing) {

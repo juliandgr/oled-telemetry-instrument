@@ -2,15 +2,19 @@ name: Update Global Weather Grid
 
 on:
   schedule:
-    - cron: '17 */3 * * *'
+    - cron: '23 */6 * * *'
   workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
-  update-weather:
+  fetch-model:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [ecmwf, gfs, icon]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -20,17 +24,47 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Fetch 506-pt global ECMWF weather grid
-        run: node scripts/fetch-weather.mjs
+      - name: Fetch 1,010-pt global grid (${{ matrix.model }})
+        env:
+          OUT_DIR: out-weather
+        run: node scripts/fetch-weather.mjs "${{ matrix.model }}"
 
-      - name: Commit and push updated weather-grid.json
+      - name: Upload model grid artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: weather-${{ matrix.model }}
+          path: out-weather/*.json
+          retention-days: 1
+
+  publish:
+    needs: fetch-model
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download available model artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: downloaded-weather
+          merge-multiple: true
+
+      - name: Copy updated JSON files into repo root
         run: |
-          if git diff --quiet weather-grid.json 2>/dev/null && [ -z "$(git ls-files --others --exclude-standard weather-grid.json)" ]; then
-            echo "No changes in weather-grid.json"
+          if [ -d downloaded-weather ]; then
+            cp -f downloaded-weather/*.json . || true
+          fi
+          ls -lh weather-grid*.json || true
+
+      - name: Commit and push updated weather grids
+        run: |
+          if git diff --quiet weather-grid*.json 2>/dev/null && [ -z "$(git ls-files --others --exclude-standard weather-grid*.json)" ]; then
+            echo "No changes in weather-grid*.json"
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add weather-grid.json
-          git commit -m "Update static weather-grid.json (ECMWF 506 pts)"
+          git add weather-grid*.json
+          git commit -m "Update 1,010-pt static weather grids (ECMWF / GFS / ICON)"
           git push
