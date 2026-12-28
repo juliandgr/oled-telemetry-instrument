@@ -782,8 +782,12 @@
         selectedModel = MODEL_ORDER.includes(nextModel) ? nextModel : 'ecmwf';
         updateModelButtonsUI();
         try { localStorage.setItem('oled_model', selectedModel); } catch (_) {}
-        if (shouldFetch && selectedModel === 'gfs' && typeof animateGlobeToLatLon === 'function' && activeMode === 'globe') {
-          animateGlobeToLatLon(39.5, -96.0, 1.85);
+        if (shouldFetch && activeMode === 'globe') {
+          if (selectedModel === 'gfs' && typeof animateGlobeToLatLon === 'function') {
+            animateGlobeToLatLon(39.5, -96.0, 1.85);
+          } else if (typeof globe !== 'undefined') {
+            globe.targetZoom = 1.0;
+          }
         }
         if (shouldFetch && typeof fetchGlobalWeather === 'function') {
           fetchGlobalWeather(selectedModel);
