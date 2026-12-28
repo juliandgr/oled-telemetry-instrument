@@ -913,11 +913,11 @@
       // =========================================================================
       // LIVE OPEN-METEO GLOBAL 7-DAY BAROMETRIC & THERMAL SIMULATION ENGINE
       // =========================================================================
-      const WX_SIM_LATS = Array.from({ length: 21 }, (_, i) => -80 + i * 8);
-      const WX_SIM_LONS = Array.from({ length: 48 }, (_, i) => -180 + i * 7.5);
-      const WX_CACHE_KEY = 'oled_wx_7d_v6';
-      const WX_CACHE_TTL_MS = 60 * 60 * 1000; // 60 min cache to protect 10k/day free quota at 1,010 pts
-      const WX_REFRESH_MS = 60 * 60 * 1000;
+      const WX_SIM_LATS = [-78, -66, -54, -42, -30, -18, -6, 6, 18, 30, 42, 54, 66, 78];
+      const WX_SIM_LONS = Array.from({ length: 36 }, (_, i) => -175 + i * 10);
+      const WX_CACHE_KEY = 'oled_wx_7d_v7';
+      const WX_CACHE_TTL_MS = 45 * 60 * 1000; // 45 min cache (506 pts stays under 600/min & 10k/day free quota)
+      const WX_REFRESH_MS = 45 * 60 * 1000;
       const SIM_FRAME_COUNT = 28; // 7 days * 4 synoptic frames/day (every 6h from current UTC hour)
 
       const weather = {
@@ -927,7 +927,7 @@
         updatedUtc: '',
         samples: null,        // Current interpolated [{ x, y, z, wArea, p, t, c }]
         frames: null,         // Array of 28 synoptic frames: { timeIso, label, pArr[], tArr[], cArr[], wxArr[], wyArr[], wzArr[] }
-        coords: null,         // Static 1,010 unit-sphere coordinates [{ x, y, z, wArea }]
+        coords: null,         // Static 506 unit-sphere coordinates [{ x, y, z, wArea }]
         simFrame: 0,          // Continuous float [0..27]
         lastBuiltFrame: -1,
         playing: false,
@@ -979,7 +979,7 @@
       }
 
       // Isotropic 3D spherical Gaussian kernel (C-infinity smooth across North/South poles & antimeridian)
-      const INV_2SIGMA2 = 1 / (2 * 0.11 * 0.11);
+      const INV_2SIGMA2 = 1 / (2 * 0.145 * 0.145);
 
       function sampleSphericalPressureVec(x, y, z) {
         if (!weather.samples) return sampleFallbackPressure(x, y, z);
@@ -1080,7 +1080,7 @@
         return [wx * s, wy * s, wz * s];
       }
 
-      const INV_2CLD_SIGMA2 = 1 / (2 * 0.095 * 0.095);
+      const INV_2CLD_SIGMA2 = 1 / (2 * 0.115 * 0.115);
 
       function sampleFallbackCloud(x, y, z) {
         const p = sampleFallbackPressure(x, y, z);
@@ -1109,7 +1109,7 @@
         const coords = weather.coords;
 
         // Precompute static Gaussian weight matrices once:
-        // sigma=0.11 for sharp synoptic cyclones/nor'easters, sigma=0.095 for crisp clouds & wind
+        // sigma=0.145 for crisp synoptic cyclones/nor'easters, sigma=0.115 for clouds & wind
         const weightsP = new Array(nV);
         const weightsC = new Array(nV);
         for (let vi = 0; vi < nV; vi++) {
@@ -1121,13 +1121,13 @@
             const c = coords[ci];
             const dx = vx - c.x, dy = vy - c.y, dz = vz - c.z;
             const d2 = dx * dx + dy * dy + dz * dz;
-            if (d2 > 0.36) continue;
+            if (d2 > 0.65) continue;
             const wp = c.wArea * Math.exp(-d2 * INV_2SIGMA2);
             idxsP.push(ci);
             wsP.push(wp);
             sumWP += wp;
 
-            if (d2 <= 0.24) {
+            if (d2 <= 0.38) {
               const wc = c.wArea * Math.exp(-d2 * INV_2CLD_SIGMA2);
               idxsC.push(ci);
               wsC.push(wc);
@@ -1290,7 +1290,7 @@
       }
 
       async function fetchCoordsChunked(coords, modelParam) {
-        const CHUNK_SIZE = 170; // 1,010 pts -> 6 gentle chunks (~1.4 KB URL each)
+        const CHUNK_SIZE = 128; // 506 pts -> 4 gentle chunks (stays under 600 calls/min limit!)
         const chunks = [];
         for (let i = 0; i < coords.length; i += CHUNK_SIZE) {
           chunks.push(coords.slice(i, i + CHUNK_SIZE));
@@ -1320,15 +1320,15 @@
       }
 
       async function fetchGlobalWeather() {
-        // 21x48 global grid + true North & South pole samples (1,010 points, 8°x7.5° spacing!)
+        // 14x36 global grid + true North & South pole samples (506 points, 12°x10° spacing!)
         const coords = [];
         for (let r = 0; r < WX_SIM_LATS.length; r++) {
           for (let c = 0; c < WX_SIM_LONS.length; c++) {
-            coords.push([WX_SIM_LATS[r], WX_SIM_LONS[c], Math.max(0.14, Math.cos(WX_SIM_LATS[r] * DEG2RAD))]);
+            coords.push([WX_SIM_LATS[r], WX_SIM_LONS[c], Math.max(0.18, Math.cos(WX_SIM_LATS[r] * DEG2RAD))]);
           }
         }
-        coords.push([-89.9, 0, 0.80]);
-        coords.push([89.9, 0, 0.80]);
+        coords.push([-89.9, 0, 0.85]);
+        coords.push([89.9, 0, 0.85]);
 
         // 1. Try localStorage cache first to protect Open-Meteo daily quota
         try {
@@ -1422,6 +1422,8 @@
         } catch (err) {
           weather.syncing = false;
           tlLabel.textContent = formatSimLabel(weather.simFrame);
+          const msg = err && err.status === 429 ? 'api rate limit · sim mode' : 'wx offline · sim mode';
+          showStatusNotice(msg, 6000);
           updateStatusBarText();
         }
       }
