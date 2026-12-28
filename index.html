@@ -1330,7 +1330,25 @@
         coords.push([-89.9, 0, 0.85]);
         coords.push([89.9, 0, 0.85]);
 
-        // 1. Try localStorage cache first to protect Open-Meteo daily quota
+        // 0. Prefer same-origin static weather-grid.json updated by GitHub Actions every 3h
+        // Zero Open-Meteo quota usage on mobile CGNAT IPs, instant load, never hits HTTP 429!
+        try {
+          const bucket = Math.floor(Date.now() / 600000);
+          const staticRes = await fetch(`./weather-grid.json?t=${bucket}`);
+          if (staticRes.ok) {
+            const sj = await staticRes.json();
+            if (sj && Array.isArray(sj.frames) && sj.frames.length >= 2 && Array.isArray(sj.coords) && sj.coords.length >= 100) {
+              try {
+                localStorage.setItem(WX_CACHE_KEY, JSON.stringify({ ts: Date.now(), updatedUtc: sj.updatedUtc, model: sj.model || 'ecmwf', frames: sj.frames }));
+              } catch (_) {}
+              hydrateGlobalPayload(sj.coords, sj.frames, sj.updatedUtc || 'live', sj.model || 'ecmwf');
+              scheduleExactPointFetch();
+              return;
+            }
+          }
+        } catch (_) {}
+
+        // 1. Try localStorage cache next to protect Open-Meteo daily quota
         try {
           const raw = localStorage.getItem(WX_CACHE_KEY);
           if (raw) {
