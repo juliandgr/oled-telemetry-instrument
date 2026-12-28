@@ -1156,19 +1156,37 @@
         const nC = weather.coords.length;
         const coords = weather.coords;
 
-        // Auto-adapt Gaussian smoothing to grid resolution (tighter for 1,010+ pt static models)
+        // Auto-adapt Gaussian smoothing to grid resolution (tighter for 1,010+ pt static models,
+        // and ultra-sharp regional kernel inside the 1.5° US hiResBox for NOAA GFS!)
         const isHiRes = nC >= 800;
-        const sigmaP = isHiRes ? 0.11 : 0.145;
-        const sigmaC = isHiRes ? 0.095 : 0.115;
-        const inv2SP = 1 / (2 * sigmaP * sigmaP);
-        const inv2SC = 1 / (2 * sigmaC * sigmaC);
-        const cutP = isHiRes ? 0.36 : 0.65;
-        const cutC = isHiRes ? 0.24 : 0.38;
+        const baseSigmaP = isHiRes ? 0.11 : 0.145;
+        const baseSigmaC = isHiRes ? 0.095 : 0.115;
+        const baseInv2SP = 1 / (2 * baseSigmaP * baseSigmaP);
+        const baseInv2SC = 1 / (2 * baseSigmaC * baseSigmaC);
+        const baseCutP = isHiRes ? 0.36 : 0.65;
+        const baseCutC = isHiRes ? 0.24 : 0.38;
+
+        const box = weather.hiResBox;
+        const usInv2SP = 1 / (2 * 0.065 * 0.065);
+        const usInv2SC = 1 / (2 * 0.055 * 0.055);
+        const usCutP = 0.14;
+        const usCutC = 0.095;
 
         const weightsP = new Array(nV);
         const weightsC = new Array(nV);
         for (let vi = 0; vi < nV; vi++) {
           const [vx, vy, vz] = verts[vi];
+          let inUS = false;
+          if (box) {
+            const vLat = Math.asin(Math.max(-1, Math.min(1, vy))) * RAD2DEG;
+            const vLon = Math.atan2(vx, vz) * RAD2DEG;
+            inUS = vLat >= box.minLat && vLat <= box.maxLat && vLon >= box.minLon && vLon <= box.maxLon;
+          }
+          const inv2SP = inUS ? usInv2SP : baseInv2SP;
+          const inv2SC = inUS ? usInv2SC : baseInv2SC;
+          const cutP = inUS ? usCutP : baseCutP;
+          const cutC = inUS ? usCutC : baseCutC;
+
           const idxsP = [], wsP = [];
           const idxsC = [], wsC = [];
           let sumWP = 0, sumWC = 0;
@@ -1330,7 +1348,7 @@
         return `${dayName} ${String(d).padStart(2, '0')} ${tPart.slice(0, 2)}z`;
       }
 
-      function hydrateGlobalPayload(coordsMeta, frames, updatedUtc, modelName = '') {
+      function hydrateGlobalPayload(coordsMeta, frames, updatedUtc, modelName = '', hiResBox = null) {
         weather.coords = coordsMeta.map((c) => {
           const v = latLonToVec3(c[0] * DEG2RAD, c[1] * DEG2RAD);
           return { x: v[0], y: v[1], z: v[2], wArea: c[2] };
@@ -1340,6 +1358,7 @@
         weather.syncing = false;
         weather.updatedUtc = updatedUtc;
         weather.model = modelName;
+        weather.hiResBox = hiResBox || null;
         precomputeFrameIcoPressures();
         applySimFrame(weather.simFrame, 3);
       }
@@ -1380,7 +1399,7 @@
         // Instant 0ms switch if already loaded in memory
         if (modelDataCache[modelKey]) {
           const cached = modelDataCache[modelKey];
-          hydrateGlobalPayload(cached.coords, cached.frames, cached.updatedUtc, cached.model || modelKey);
+          hydrateGlobalPayload(cached.coords, cached.frames, cached.updatedUtc, cached.model || modelKey, cached.hiResBox || null);
           showStatusNotice(`model: ${modelKey.toUpperCase()} · ${cached.coords.length} pts`, 1800);
           return;
         }
@@ -1413,10 +1432,11 @@
                   frames: sj.frames,
                   updatedUtc: sj.updatedUtc || 'live',
                   model: sj.model || modelKey,
+                  hiResBox: sj.hiResBox || null,
                 };
                 modelDataCache[modelKey] = payload;
                 if (modelKey === selectedModel) {
-                  hydrateGlobalPayload(payload.coords, payload.frames, payload.updatedUtc, payload.model);
+                  hydrateGlobalPayload(payload.coords, payload.frames, payload.updatedUtc, payload.model, payload.hiResBox);
                   showStatusNotice(`model: ${payload.model.toUpperCase()} · ${payload.coords.length} pts`, 2000);
                   scheduleExactPointFetch();
                 }

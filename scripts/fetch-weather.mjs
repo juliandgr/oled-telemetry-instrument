@@ -26,13 +26,39 @@ const MODEL_CONFIG = {
   },
 };
 
-// 21 x 48 + 2 poles = 1,010 points (8° lat x 7.5° lon)
-// Includes exact US East Coast / Nor'easter track nodes: (40°N, -75°W), (40°N, -67.5°W), (32°N, -75°W)
+// 21 x 48 + 2 poles = 1,010 points (8° lat x 7.5° lon) for ECMWF / ICON
 const WX_SIM_LATS = Array.from({ length: 21 }, (_, i) => -80 + i * 8);
 const WX_SIM_LONS = Array.from({ length: 48 }, (_, i) => -180 + i * 7.5);
 
-function buildCoords() {
+// 14 x 36 + 2 poles = 506 global base points for GFS background
+const GFS_BASE_LATS = [-78, -66, -54, -42, -30, -18, -6, 6, 18, 30, 42, 54, 66, 78];
+const GFS_BASE_LONS = Array.from({ length: 36 }, (_, i) => -175 + i * 10);
+
+// High-resolution Continental US + offshore East Coast / Nor'easter box (1.5° x 1.5° -> 19 x 42 = 798 pts)
+const US_HIRES_BOX = { minLat: 24, maxLat: 51, minLon: -126, maxLon: -64.5, step: 1.5 };
+
+function buildCoords(modelKey) {
   const coords = [];
+  if (modelKey === 'gfs') {
+    for (let r = 0; r < GFS_BASE_LATS.length; r++) {
+      for (let c = 0; c < GFS_BASE_LONS.length; c++) {
+        coords.push([
+          GFS_BASE_LATS[r],
+          GFS_BASE_LONS[c],
+          Number(Math.max(0.18, Math.cos(GFS_BASE_LATS[r] * DEG2RAD)).toFixed(4)),
+        ]);
+      }
+    }
+    coords.push([-89.9, 0, 0.85]);
+    coords.push([89.9, 0, 0.85]);
+    for (let lat = US_HIRES_BOX.minLat; lat <= US_HIRES_BOX.maxLat + 1e-6; lat += US_HIRES_BOX.step) {
+      for (let lon = US_HIRES_BOX.minLon; lon <= US_HIRES_BOX.maxLon + 1e-6; lon += US_HIRES_BOX.step) {
+        coords.push([Number(lat.toFixed(2)), Number(lon.toFixed(2)), 0.14]);
+      }
+    }
+    return { coords, hiResBox: { minLat: US_HIRES_BOX.minLat, maxLat: US_HIRES_BOX.maxLat, minLon: US_HIRES_BOX.minLon, maxLon: US_HIRES_BOX.maxLon } };
+  }
+
   for (let r = 0; r < WX_SIM_LATS.length; r++) {
     for (let c = 0; c < WX_SIM_LONS.length; c++) {
       coords.push([
@@ -44,7 +70,7 @@ function buildCoords() {
   }
   coords.push([-89.9, 0, 0.80]);
   coords.push([89.9, 0, 0.80]);
-  return coords;
+  return { coords, hiResBox: null };
 }
 
 function formatFrameUtcLabel(isoStr) {
@@ -139,8 +165,8 @@ async function main() {
     throw new Error(`Unknown model "${argModel}". Expected one of: ${Object.keys(MODEL_CONFIG).join(', ')}`);
   }
 
-  const coords = buildCoords();
-  console.log(`Fetching ${coords.length} pts for ${cfg.label} (${argModel})...`);
+  const { coords, hiResBox } = buildCoords(argModel);
+  console.log(`Fetching ${coords.length} pts for ${cfg.label} (${argModel})${hiResBox ? ' [includes 1.5° US hi-res box]' : ''}...`);
   const data = await fetchChunks(coords, cfg.apiParam);
 
   const refTimes = data[0]?.hourly?.time || [];
@@ -198,6 +224,7 @@ async function main() {
     ts: Date.now(),
     updatedUtc,
     model: argModel,
+    hiResBox,
     coords,
     frames,
   };
