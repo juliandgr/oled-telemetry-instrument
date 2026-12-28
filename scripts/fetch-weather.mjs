@@ -83,25 +83,39 @@ async function fetchChunks(coords, modelParam) {
     const lons = chunk.map((p) => p[1]).join(',');
     const url = `https://api.open-meteo.com/v1/forecast?latitude=${lats}&longitude=${lons}&hourly=pressure_msl,temperature_2m,cloud_cover,wind_speed_10m,wind_direction_10m&forecast_days=8&timezone=GMT${modelParam}`;
 
-    let res = await fetch(url);
-    // One automatic retry if a minute-level 429 occurs
-    if (res.status === 429) {
-      const body = await res.text().catch(() => '');
-      if (/minutely/i.test(body)) {
-        console.warn(`Chunk ${i} hit minutely 429, waiting 65s and retrying once...`);
-        await sleep(65000);
-        callsThisMinute = 0;
+    let res = null;
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
         res = await fetch(url);
-      } else {
-        const err = new Error(`Chunk ${i} HTTP 429: ${body.slice(0, 200)}`);
-        err.status = 429;
-        throw err;
+        if (res.status === 429) {
+          const body = await res.text().catch(() => '');
+          if (/minutely/i.test(body) && attempt < 3) {
+            console.warn(`Chunk ${i + 1} hit minutely 429 (attempt ${attempt}/3), waiting 65s...`);
+            await sleep(65000);
+            callsThisMinute = 0;
+            continue;
+          }
+          const err = new Error(`Chunk ${i + 1} HTTP 429: ${body.slice(0, 200)}`);
+          err.status = 429;
+          throw err;
+        }
+        if (res.status >= 500 && attempt < 3) {
+          console.warn(`Chunk ${i + 1} HTTP ${res.status} (attempt ${attempt}/3), retrying in ${attempt * 6}s...`);
+          await sleep(attempt * 6000);
+          continue;
+        }
+        break;
+      } catch (fetchErr) {
+        if (fetchErr && fetchErr.status === 429) throw fetchErr;
+        if (attempt >= 3) throw fetchErr;
+        console.warn(`Chunk ${i + 1} network error (attempt ${attempt}/3): ${fetchErr.message}. Retrying in ${attempt * 6}s...`);
+        await sleep(attempt * 6000);
       }
     }
 
     if (!res.ok) {
       const body = await res.text().catch(() => '');
-      const err = new Error(`Chunk ${i} HTTP ${res.status}: ${body.slice(0, 200)}`);
+      const err = new Error(`Chunk ${i + 1} HTTP ${res.status}: ${body.slice(0, 200)}`);
       err.status = res.status;
       throw err;
     }
