@@ -782,6 +782,9 @@
         selectedModel = MODEL_ORDER.includes(nextModel) ? nextModel : 'ecmwf';
         updateModelButtonsUI();
         try { localStorage.setItem('oled_model', selectedModel); } catch (_) {}
+        if (shouldFetch && selectedModel === 'gfs' && typeof animateGlobeToLatLon === 'function' && activeMode === 'globe') {
+          animateGlobeToLatLon(39.5, -96.0, 1.85);
+        }
         if (shouldFetch && typeof fetchGlobalWeather === 'function') {
           fetchGlobalWeather(selectedModel);
         }
