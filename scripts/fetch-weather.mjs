@@ -107,7 +107,7 @@ async function fetchChunks(coords, modelParam) {
 
     const lats = chunk.map((p) => p[0]).join(',');
     const lons = chunk.map((p) => p[1]).join(',');
-    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lats}&longitude=${lons}&hourly=pressure_msl,temperature_2m,cloud_cover,wind_speed_10m,wind_direction_10m&forecast_days=8&timezone=GMT${modelParam}`;
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lats}&longitude=${lons}&hourly=pressure_msl,temperature_2m,cloud_cover,precipitation,wind_speed_10m,wind_direction_10m&forecast_days=8&timezone=GMT${modelParam}`;
 
     let res = null;
     for (let attempt = 1; attempt <= 3; attempt++) {
@@ -180,6 +180,7 @@ async function main() {
     const pArr = new Array(coords.length);
     const tArr = new Array(coords.length);
     const cArr = new Array(coords.length);
+    const rArr = new Array(coords.length);
     const wxArr = new Array(coords.length);
     const wyArr = new Array(coords.length);
     const wzArr = new Array(coords.length);
@@ -188,11 +189,13 @@ async function main() {
       const pv = hr.pressure_msl?.[hIdx];
       const tv = hr.temperature_2m?.[hIdx];
       const cv = hr.cloud_cover?.[hIdx];
+      const rv = hr.precipitation?.[hIdx];
       const ws = typeof hr.wind_speed_10m?.[hIdx] === 'number' ? hr.wind_speed_10m[hIdx] : 0;
       const wd = typeof hr.wind_direction_10m?.[hIdx] === 'number' ? hr.wind_direction_10m[hIdx] : 0;
       pArr[i] = typeof pv === 'number' ? Number(pv.toFixed(1)) : 1013.2;
       tArr[i] = typeof tv === 'number' ? Number(tv.toFixed(1)) : 0;
       cArr[i] = typeof cv === 'number' ? Math.round(cv) : 0;
+      rArr[i] = typeof rv === 'number' ? Number(rv.toFixed(2)) : 0;
 
       const latRad = coords[i][0] * DEG2RAD;
       const lonRad = coords[i][1] * DEG2RAD;
@@ -212,6 +215,7 @@ async function main() {
       pArr,
       tArr,
       cArr,
+      rArr,
       wxArr,
       wyArr,
       wzArr,

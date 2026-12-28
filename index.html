@@ -1091,6 +1091,7 @@
 
       let cachedIsoVals = null;
       let cachedCloudVals = null;
+      let cachedRainVals = null;
       let cachedWindX = null;
       let cachedWindY = null;
       let cachedWindZ = null;
@@ -1221,11 +1222,13 @@
           const fr = weather.frames[fi];
           const icoP = new Float32Array(nV);
           const icoC = new Float32Array(nV);
+          const icoR = new Float32Array(nV);
           const icoWX = new Float32Array(WIND_VERTS_COUNT);
           const icoWY = new Float32Array(WIND_VERTS_COUNT);
           const icoWZ = new Float32Array(WIND_VERTS_COUNT);
           const pArr = fr.pArr;
           const cArr = fr.cArr;
+          const rArr = fr.rArr;
           const wxArr = fr.wxArr;
           const wyArr = fr.wyArr;
           const wzArr = fr.wzArr;
@@ -1240,12 +1243,18 @@
             if (cArr) {
               const wRowC = weightsC[vi];
               let cld = 0;
+              let rain = 0;
               for (let k = 0; k < wRowC.idxs.length; k++) {
-                cld += cArr[wRowC.idxs[k]] * wRowC.ws[k];
+                const idx = wRowC.idxs[k];
+                const w = wRowC.ws[k];
+                cld += cArr[idx] * w;
+                if (rArr) rain += rArr[idx] * w;
               }
               icoC[vi] = cld;
+              icoR[vi] = rArr ? rain : 0;
             } else {
               icoC[vi] = sampleFallbackCloud(verts[vi][0], verts[vi][1], verts[vi][2]);
+              icoR[vi] = 0;
             }
 
             if (vi < WIND_VERTS_COUNT && wxArr && wyArr && wzArr) {
@@ -1268,6 +1277,7 @@
           }
           fr.icoP = icoP;
           fr.icoC = icoC;
+          if (rArr) fr.icoR = icoR;
           if (wxArr && wyArr && wzArr) {
             fr.icoWX = icoWX;
             fr.icoWY = icoWY;
@@ -1307,10 +1317,20 @@
             if (!cachedCloudVals || cachedCloudVals.length !== nV) {
               cachedCloudVals = new Float32Array(nV);
             }
+            if (f0.icoR && f1.icoR) {
+              if (!cachedRainVals || cachedRainVals.length !== nV) {
+                cachedRainVals = new Float32Array(nV);
+              }
+            } else {
+              cachedRainVals = null;
+            }
             for (let i = 0; i < nV; i++) {
               cachedIsoVals[i] = f0.icoP[i] + (f1.icoP[i] - f0.icoP[i]) * alpha;
               if (f0.icoC && f1.icoC) {
                 cachedCloudVals[i] = f0.icoC[i] + (f1.icoC[i] - f0.icoC[i]) * alpha;
+              }
+              if (cachedRainVals && f0.icoR && f1.icoR) {
+                cachedRainVals[i] = f0.icoR[i] + (f1.icoR[i] - f0.icoR[i]) * alpha;
               }
             }
           }
@@ -1333,6 +1353,7 @@
         } else {
           cachedIsoVals = null;
           cachedCloudVals = null;
+          cachedRainVals = null;
           cachedWindX = null;
           cachedWindY = null;
           cachedWindZ = null;
@@ -2318,8 +2339,9 @@
         }
 
         const showClouds = weather.globeLayer === 'cld' || weather.globeLayer === 'both';
+        const showRain = weather.globeLayer === 'rain';
         const showWind = weather.globeLayer === 'wnd';
-        const showIsobars = weather.globeLayer === 'iso' || weather.globeLayer === 'both' || showWind;
+        const showIsobars = weather.globeLayer === 'iso' || weather.globeLayer === 'both' || showRain || showWind;
 
         // 2b. High-contrast cloud dot-matrix aligned cleanly on the geodesic icosphere grid
         if (showClouds) {
@@ -2401,6 +2423,74 @@
               const sy = ys[k];
               ctx.moveTo(sx + r, sy);
               ctx.arc(sx, sy, r, 0, TWO_PI);
+            }
+            ctx.fill();
+          }
+        }
+
+        // 2c. Light-blue precipitation dot-matrix aligned cleanly on the geodesic icosphere grid
+        if (showRain) {
+          const ico = getGeodesicIcosphere(4);
+          const verts = ico.verts;
+          const Rrain = R * 1.006;
+          const zoomScale = Math.max(0.78, Math.min(1.85, Math.sqrt(globe.zoom)));
+          // Distinct light-blue / cyan palette to clearly separate RAIN from white/slate CLD dots
+          const rStyles = [
+            'rgba(56, 189, 248, 0.34)',
+            'rgba(56, 189, 248, 0.58)',
+            'rgba(110, 212, 255, 0.80)',
+            'rgba(186, 238, 255, 0.96)',
+          ];
+          const rX = [[], [], [], []];
+          const rY = [[], [], [], []];
+          const rR = [[], [], [], []];
+          const rVals = cachedRainVals;
+          const cVals = cachedCloudVals;
+          const pVals = cachedIsoVals;
+
+          for (let i = 0; i < verts.length; i++) {
+            const p = verts[i];
+            const rz = m[6] * p[0] + m[7] * p[1] + m[8] * p[2];
+            if (rz <= 0.04) continue;
+
+            let rr = 0;
+            if (rVals) {
+              rr = rVals[i];
+            } else if (cVals && pVals) {
+              // Graceful fallback for older cached JSON without rArr
+              const cc = cVals[i], pp = pVals[i];
+              if (cc > 76 && pp < 1012) rr = ((cc - 76) / 24) * ((1012 - pp) / 14) * 2.2;
+            }
+            // Dry sky cutoff: pure OLED #000000 void below 0.08 mm/h
+            if (rr < 0.08) continue;
+
+            // Sqrt curve so light drizzle shows crisply while heavy rain cores pop bright cyan
+            const norm = Math.min(1, Math.sqrt(rr / 3.2));
+            const limbFade = Math.min(1, (rz - 0.04) / 0.28);
+            const tone = norm * (0.48 + 0.52 * limbFade);
+            const bi = Math.min(3, Math.floor(tone * 4));
+
+            const rx = m[0] * p[0] + m[1] * p[1] + m[2] * p[2];
+            const ry = m[3] * p[0] + m[4] * p[1] + m[5] * p[2];
+            rX[bi].push(cx + rx * Rrain);
+            rY[bi].push(cy - ry * Rrain);
+            rR[bi].push((0.75 + norm * 2.15) * zoomScale);
+          }
+
+          const TWO_PI = Math.PI * 2;
+          for (let bi = 0; bi < 4; bi++) {
+            const xs = rX[bi];
+            if (!xs.length) continue;
+            const ys = rY[bi];
+            const rs = rR[bi];
+            ctx.fillStyle = rStyles[bi];
+            ctx.beginPath();
+            for (let k = 0; k < xs.length; k++) {
+              const rad = rs[k];
+              const sx = xs[k];
+              const sy = ys[k];
+              ctx.moveTo(sx + rad, sy);
+              ctx.arc(sx, sy, rad, 0, TWO_PI);
             }
             ctx.fill();
           }
@@ -3237,13 +3327,14 @@
       }
 
       function cycleGlobeLayer() {
-        const order = ['iso', 'cld', 'both', 'wnd'];
+        const order = ['iso', 'cld', 'both', 'rain', 'wnd'];
         const next = order[(order.indexOf(weather.globeLayer) + 1) % order.length];
         weather.globeLayer = next;
         tlLayerBtn.textContent =
           next === 'iso' ? 'ISO' :
           next === 'cld' ? 'CLD' :
-          next === 'both' ? 'ISO+CLD' : 'WND';
+          next === 'both' ? 'ISO+CLD' :
+          next === 'rain' ? 'RAIN' : 'WND';
         tlLayerBtn.classList.toggle('playing', next !== 'iso');
       }
 
